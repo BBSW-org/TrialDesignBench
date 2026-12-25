@@ -4,9 +4,10 @@
 
 ### Maintenance
 
-- Bump the pinned Claude Code to 2.1.337 (was 2.1.322), Codex CLI to
-  0.174.0 (was 0.167.1), Grok Build to 1.0.104 (was 1.0.77), OpenCode to
-  1.19.6 (was 1.19.5), and uv to 0.13.13 (was 0.13.7) (#159).
+- Bump the pinned Claude Code to 2.1.358 (was 2.1.322), Codex CLI to
+  0.180.0 (was 0.167.1), Grok Build to 1.0.116 (was 1.0.77), OpenCode to
+  1.19.6 (was 1.19.5), and uv to 0.14.0 (was 0.13.7). Refresh the Python
+  dependency lockfile (#159, #174).
 
 ## trialdesignbench 1.7.2
 
