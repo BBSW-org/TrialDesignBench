@@ -5,7 +5,8 @@ Each task gets:
     <tasks_dir>/<task_id>/
       task.toml          Harbor config (network allowlist placeholder)
       instruction.md     prompt template + question skeleton + source document
-      environment/       empty (prebuilt image) or our Dockerfile context
+      environment/       empty (prebuilt image), a Dockerfile adding the
+                         document's figures to it, or our Dockerfile context
       tests/
         Dockerfile       verifier image: shared image + /tests files
         test.sh          runs `tdb grade`
@@ -31,9 +32,12 @@ from typing import Any, Literal
 
 from trialdesignbench import environment
 from trialdesignbench.dataset import (
+    IMAGES_DIR,
     RUBRICS_FILE,
     DatasetError,
+    linked_figures,
     load_dataset,
+    missing_figures,
 )
 from trialdesignbench.judge import DEFAULT_JUDGE_MODEL, judge_backend
 from trialdesignbench.provenance import (
@@ -67,6 +71,11 @@ used by your own harness. Web access, `curl`/`wget`, `git clone`, \
 skills directory.
 - Work in `/app`. Everything you need is in this instruction."""
 
+FIGURES_NOTE = """\
+- The figures of the input document are in `/app/images`. Where the document \
+links to `./images/<file>`, open that file to see the figure. Figures are part \
+of the input document."""
+
 OUTPUT_NOTE = """\
 ## Required output files
 
@@ -89,7 +98,13 @@ def default_template() -> str:
     )
 
 
-def render_instruction(record: TaskRecord, document: str | None, template: str) -> str:
+def render_instruction(
+    record: TaskRecord,
+    document: str | None,
+    template: str,
+    *,
+    has_figures: bool = False,
+) -> str:
     """Agent instruction: template, sandbox note, question block, outputs, document."""
     block = json.dumps(record.skeleton(), indent=2, ensure_ascii=False)
     doc = (
@@ -100,12 +115,17 @@ def render_instruction(record: TaskRecord, document: str | None, template: str) 
             "answer that the value is not derivable from the input document."
         )
     )
+    sandbox = SANDBOX_NOTE.format(
+        r_version=environment.PINS.r_version,
+        packages=", ".join(environment.R_PACKAGES),
+    )
+    if has_figures:
+        sandbox = (
+            sandbox.removesuffix(".") + f" and in `/app/{IMAGES_DIR}`.\n" + FIGURES_NOTE
+        )
     parts = [
         template.strip(),
-        SANDBOX_NOTE.format(
-            r_version=environment.PINS.r_version,
-            packages=", ".join(environment.R_PACKAGES),
-        ),
+        sandbox,
         "## Evaluation questions (prompt block)\n\n```json\n" + block + "\n```",
         OUTPUT_NOTE,
         "## Input document\n\n" + doc.strip(),
@@ -156,6 +176,7 @@ class BuildOptions:
     memory_mb: int = 4096
     judge_model: str = DEFAULT_JUDGE_MODEL
     allow_missing_document: bool = False
+    allow_missing_figures: bool = False
 
 
 def render_task_toml(
@@ -166,6 +187,7 @@ def render_task_toml(
     dataset_digest: str,
     task_digest: str,
     template_sha256: str,
+    n_figures: int = 0,
 ) -> str:
     """Harbor `task.toml` for one task."""
     extraction = sum(q.question_type == "extraction_only" for q in record.questions)
@@ -181,6 +203,7 @@ def render_task_toml(
         "dataset_digest": dataset_digest,
         "task_digest": task_digest,
         "document_missing": record.document is None,
+        "n_figures": n_figures,
         "publicly_indexed": record.publicly_indexed,
         "source_username": record.source.username,
         "source_submitted_at": record.source.submitted_at,
@@ -196,7 +219,8 @@ def render_task_toml(
     env: dict[str, Any] = {
         "network_mode": "allowlist",
         "allowed_hosts": [],
-        "docker_image": None if options.dockerfile else options.image,
+        # With figures, Harbor builds `environment/Dockerfile` on top of the image.
+        "docker_image": None if options.dockerfile or n_figures else options.image,
         "skills_dir": "/skills",
         "cpus": options.cpus,
         "memory_mb": options.memory_mb,
@@ -297,6 +321,32 @@ PYTHONPATH=/tests/grader {TDB_PYTHON} -m trialdesignbench.cli.main {grade_args}
     return head + body
 
 
+def stage_figures(
+    figures: Sequence[str], task_src: Path, context: Path, options: BuildOptions
+) -> None:
+    """Add the figures to the agent environment as `/app/images`.
+
+    Extends the staged Dockerfile in Dockerfile mode, and otherwise writes one
+    that is `FROM` the shared image. Only the agent environment gets them.
+    """
+    images = context / IMAGES_DIR
+    images.mkdir()
+    for name in figures:
+        shutil.copyfile(task_src / IMAGES_DIR / name, images / name)
+    dockerfile = context / "Dockerfile"
+    base = (
+        dockerfile.read_text(encoding="utf-8").rstrip()
+        + "\n\n# --- Document figures ---\n"
+        if options.dockerfile
+        else f"FROM {options.image}\n\n"
+    )
+    dockerfile.write_text(
+        f"{base}COPY --chmod=755 {IMAGES_DIR}/ /app/{IMAGES_DIR}/\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
 def render_tests_dockerfile(options: BuildOptions) -> str:
     """Verifier image definition: shared image plus /tests files."""
     copy = (
@@ -341,8 +391,19 @@ def build_task(
             f"{record.id}: no source document; attach one with "
             "`tdb dataset attach-document` or pass --allow-missing-document"
         )
+    linked = linked_figures(document) if document is not None else ()
+    absent = missing_figures(task_src) if linked else ()
+    if absent and not options.allow_missing_figures:
+        raise DatasetError(
+            f"{record.id}: {len(absent)} of {len(linked)} linked figure(s) missing, "
+            f"for example {IMAGES_DIR}/{absent[0]}; put them in `{IMAGES_DIR}/` beside "
+            "the document and attach it again, or pass --allow-missing-figures"
+        )
+    figures = [name for name in linked if name not in absent]
     (task_dir / "instruction.md").write_text(
-        render_instruction(record, document, template), encoding="utf-8", newline="\n"
+        render_instruction(record, document, template, has_figures=bool(figures)),
+        encoding="utf-8",
+        newline="\n",
     )
     (task_dir / "task.toml").write_text(
         render_task_toml(
@@ -352,6 +413,7 @@ def build_task(
             dataset_digest=dataset_digest,
             task_digest=digest_tree(task_src),
             template_sha256=sha256_text(template),
+            n_figures=len(figures),
         ),
         encoding="utf-8",
     )
@@ -368,6 +430,8 @@ def build_task(
     if options.dockerfile:
         environment.stage_context(task_dir / "environment")
         environment.stage_context(tests)
+    if figures:
+        stage_figures(figures, task_src, task_dir / "environment", options)
     (tests / "Dockerfile").write_text(render_tests_dockerfile(options), newline="\n")
 
 
@@ -392,6 +456,11 @@ def build_tasks(
             f"tasks without a source document: {missing}; attach documents with "
             "`tdb dataset attach-document` or pass --allow-missing-document"
         )
+    missing_figs = [
+        r.id
+        for r, _ in tasks
+        if r.document is not None and missing_figures(dataset_dir / r.id)
+    ]
     out.mkdir(parents=True, exist_ok=True)
     for record, rubrics in tasks:
         build_task(
@@ -412,6 +481,7 @@ def build_tasks(
         "dataset_digest": manifest.digest,
         "task_ids": [r.id for r, _ in tasks],
         "tasks_missing_document": missing,
+        "tasks_missing_figures": missing_figs,
         "prompt_template": str(template_path) if template_path else "default",
         "prompt_template_sha256": sha256_text(template),
         "image": None if options.dockerfile else options.image,

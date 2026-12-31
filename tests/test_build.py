@@ -196,6 +196,84 @@ def test_dockerfile_mode(dataset_dir: Path, tmp_path: Path) -> None:
     assert (task / "environment" / "install_skills.sh").is_file()
 
 
+@pytest.fixture
+def figure_dataset(tmp_path: Path, documents_dir: Path) -> Path:
+    (documents_dir / f"{FIXTURE_TASK_ID}.md").write_text(
+        "Figure 1\n\n\\includegraphics[alt={}]{./images/graph.jpg}\n"
+    )
+    (documents_dir / "images").mkdir()
+    (documents_dir / "images" / "graph.jpg").write_bytes(b"\xff\xd8graph")
+    out = tmp_path / "figure-dataset"
+    import_intake([FIXTURE_INTAKE], out, documents_dir=documents_dir)
+    return out
+
+
+COPY_FIGURES = "COPY --chmod=755 images/ /app/images/\n"
+
+
+def test_figures_reach_the_agent_environment(
+    figure_dataset: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "f"
+    build_tasks(figure_dataset, out, options=BuildOptions(image=IMAGE))
+    task = out / FIXTURE_TASK_ID
+    env = task / "environment"
+    assert (env / "Dockerfile").read_text() == f"FROM {IMAGE}\n\n{COPY_FIGURES}"
+    assert (env / "images" / "graph.jpg").read_bytes() == b"\xff\xd8graph"
+    config = tomllib.loads((task / "task.toml").read_text())
+    assert "docker_image" not in config["environment"]
+    assert config["metadata"]["n_figures"] == 1
+    assert config["metadata"]["verifier_base_image"] == IMAGE
+    instruction = (task / "instruction.md").read_text()
+    assert "Everything you need is in this instruction and in `/app/images`." in (
+        instruction
+    )
+    assert "./images/graph.jpg" in instruction
+    # Rubrics stay out of the agent environment, figures out of the verifier.
+    assert sorted(p.name for p in env.iterdir()) == ["Dockerfile", "images"]
+    assert not (task / "tests" / "images").exists()
+    # `tdb run` and the canary still use the shared image.
+    assert json.loads((out / BUILD_MANIFEST).read_text())["image"] == IMAGE
+
+
+def test_task_without_figures_is_unchanged(tasks_dir: Path) -> None:
+    task = tasks_dir / FIXTURE_TASK_ID
+    instruction = (task / "instruction.md").read_text()
+    assert "Everything you need is in this instruction.\n" in instruction
+    assert "/app/images" not in instruction
+    config = tomllib.loads((task / "task.toml").read_text())
+    assert config["metadata"]["n_figures"] == 0
+
+
+def test_missing_figures_refused(figure_dataset: Path, tmp_path: Path) -> None:
+    (figure_dataset / FIXTURE_TASK_ID / "images" / "graph.jpg").unlink()
+    out = tmp_path / "m"
+    with pytest.raises(DatasetError, match="images/graph.jpg"):
+        build_tasks(figure_dataset, out, options=BuildOptions(image=IMAGE))
+    info = build_tasks(
+        figure_dataset,
+        out,
+        options=BuildOptions(image=IMAGE, allow_missing_figures=True),
+    )
+    assert info["tasks_missing_figures"] == [FIXTURE_TASK_ID]
+    config = tomllib.loads((out / FIXTURE_TASK_ID / "task.toml").read_text())
+    assert config["environment"]["docker_image"] == IMAGE
+    assert config["metadata"]["n_figures"] == 0
+
+
+def test_figures_in_dockerfile_mode(figure_dataset: Path, tmp_path: Path) -> None:
+    build_tasks(
+        figure_dataset,
+        tmp_path / "d",
+        options=BuildOptions(image=IMAGE, dockerfile=True),
+    )
+    task = tmp_path / "d" / FIXTURE_TASK_ID
+    dockerfile = (task / "environment" / "Dockerfile").read_text()
+    assert dockerfile.endswith(COPY_FIGURES)
+    assert "useradd" in dockerfile
+    assert "images/" not in (task / "tests" / "Dockerfile").read_text()
+
+
 @pytest.mark.parametrize(
     "model",
     [

@@ -25,6 +25,11 @@ uv run tdb dataset import \
 - **Documents.** `--documents DIR` looks for `<task_id>.md`, `<trial_id>.md`
   (with `/` replaced by `_`), or `<intake file stem>.md`. A task without a
   document is imported with `document: null`.
+- **Figures.** Figures the document links to as `./images/<file>` (the Mathpix
+  export format, in Markdown or `\includegraphics` form) are read from
+  `images/` beside the document and copied into the task. Only linked files are
+  copied, so documents in one directory can share `images/`. Remote image links
+  are left as they are: the agent is offline and cannot open them.
 - **Exposure.** `--publicly-indexed/--not-publicly-indexed` records whether the
   source documents are publicly indexed (journal supplement, registry), so
   reports can split results by training-data exposure. The default is unknown.
@@ -38,6 +43,7 @@ uv run tdb dataset import \
     task.json       TaskRecord: trial id, source submission, document ref,
                     agent-visible question skeleton
     document.md     Protocol/SAP text (Mathpix Markdown)
+    images/         Figures linked in document.md, when it has any
     rubrics.json    Hidden RubricSet: questions + criteria per dimension
 ```
 
@@ -55,9 +61,9 @@ uv run tdb dataset check tmp/dataset
 ```
 
 The check fails (non-zero exit) when a task has no source document, a document
-does not match its recorded sha256, a file was changed after import (digest
-mismatch), question ids differ between `task.json` and `rubrics.json`, or a
-question has no `Add` criteria.
+does not match its recorded sha256, a linked figure is missing, a file was
+changed after import (digest mismatch), question ids differ between `task.json`
+and `rubrics.json`, or a question has no `Add` criteria.
 
 ## Attach a document later
 
@@ -69,7 +75,9 @@ uv run tdb dataset attach-document \
 	--source "Mathpix conversion of the JCO protocol supplement"
 ```
 
-This writes `document.md`, updates `task.json`, and refreshes every digest.
+This writes `document.md`, replaces the task's `images/` with the linked
+figures found in `images/` beside the new document, updates `task.json`, and
+refreshes every digest.
 
 ## Rubric scoring values
 

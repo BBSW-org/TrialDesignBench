@@ -105,6 +105,10 @@ src/trialdesignbench/
   with `harbor agent schema <name>`; Harbor rejects unknown kwargs.
 - Separate verifiers do not get `tests/` uploaded, so `tests/Dockerfile` is
   `FROM` the shared image and copies `test.sh` and `rubrics.json` in.
+- A task whose document links to figures has no `docker_image`: its
+  `environment/Dockerfile` is `FROM` the shared image plus the figures at
+  `/app/images`. Pins and `check_image` still use the shared image recorded in
+  `tdb-build.json`. Never add anything from `tests/` to that build context.
 - Harbor reads `reward` from `reward.json` as the headline metric; all values
   must be finite numbers.
 - `tdb run` must never pass `--allow-agent-host` or `--allow-environment-host`,

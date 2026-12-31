@@ -1,5 +1,21 @@
 # Changelog
 
+## TrialDesignBench (development version)
+
+### New features
+
+- Give agents the figures of the source document. `tdb dataset import` and
+  `tdb dataset attach-document` copy the figures a document links to as
+  `./images/<file>`, and `tdb build` adds them to the agent environment at
+  `/app/images`. Before, the links were dead and content shown only in a
+  figure, such as a multiplicity graph, could not be answered. Tasks without
+  figures are built as before, except for the new `metadata.n_figures` (#PR).
+
+### Breaking changes
+
+- `tdb dataset check` and `tdb build` now fail when a linked figure is missing.
+  Pass `tdb build --allow-missing-figures` to build anyway (#PR).
+
 ## trialdesignbench 1.7.3
 
 ### Maintenance

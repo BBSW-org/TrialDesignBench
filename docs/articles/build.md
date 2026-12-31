@@ -7,7 +7,8 @@ uv run tdb build \
   tmp/dataset \
   --out tmp/tasks \
   [--image REF] \
-  [--task-ids ID ...]
+  [--task-ids ID ...] \
+  [--allow-missing-figures]
 ```
 
 ## Task layout
@@ -18,7 +19,8 @@ uv run tdb build \
   <task_id>/
     task.toml
     instruction.md
-    environment/     Empty when a prebuilt image is used
+    environment/     Empty when a prebuilt image is used and the document has
+                     no figures; otherwise a Dockerfile and images/
     tests/
       Dockerfile     FROM <image> + COPY test.sh rubrics.json
       test.sh        Runs `tdb grade`
@@ -51,6 +53,32 @@ environment variable) fails above 128 KiB; see
 [Run](run.md#how-the-instruction-reaches-the-agent). Model context windows
 still apply.
 
+## Figures
+
+Protocols often state part of the design only in a figure, such as the alpha
+passing rules in a multiplicity graph. When `document.md` links to figures
+(see [Dataset](dataset.md#import)), `tdb build` copies them to
+`environment/images/` and writes `environment/Dockerfile`:
+
+```dockerfile
+FROM <image>
+
+COPY --chmod=755 images/ /app/images/
+```
+
+Harbor builds this thin layer instead of starting the shared image directly, so
+the document's `./images/<file>` links work from `/app`. The sandbox note tells
+the agent to open them. The verifier image and the network canary do not change.
+`metadata.n_figures` records the number of figures; 0 means the agent had text
+only. The model and harness must be able to read image files to use them.
+
+`tdb build` refuses a task when linked figures are missing.
+`--allow-missing-figures` builds it with the figures that are there and lists
+the task under `tasks_missing_figures` in `tdb-build.json`.
+
+Results of tasks built with figures are not comparable with results of the same
+tasks built without them.
+
 ## task.toml
 
 - `[task] name = "trialdesignbench/<task_id>"`, version = dataset version.
@@ -60,7 +88,8 @@ still apply.
   "allowlist"`, and `allowed_hosts = []` marked `# tdb:agent-allowed-hosts`:
   the allowlist during `agent.run()`, filled by `tdb run` with the model API
   hosts.
-- `[environment]`: `docker_image`, `skills_dir = "/skills"`, cpus and memory,
+- `[environment]`: `docker_image` (omitted when the task has figures or in
+  Dockerfile mode), `skills_dir = "/skills"`, cpus and memory,
   `network_mode = "allowlist"`, and `allowed_hosts = []` marked
   `# tdb:environment-allowed-hosts`: the baseline during agent setup, filled
   by `tdb run` with the model API hosts plus any install hosts (see

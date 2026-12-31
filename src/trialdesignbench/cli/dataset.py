@@ -14,6 +14,7 @@ from trialdesignbench.dataset import (
     attach_document,
     check_dataset,
     import_intake,
+    missing_figures,
 )
 
 app = typer.Typer(
@@ -29,7 +30,8 @@ def import_(
         Path | None,
         typer.Option(
             "--documents",
-            help="Directory with `<task_id>.md` / `<trial_id>.md` source documents.",
+            help="Directory with `<task_id>.md` / `<trial_id>.md` source documents "
+            "and the figures they link to in `images/`.",
         ),
     ] = None,
     username: Annotated[
@@ -82,6 +84,12 @@ def import_(
             "[yellow]Some tasks have no source document; `tdb dataset check` will fail "
             "until one is attached.[/yellow]"
         )
+    for e in manifest.tasks:
+        if e.has_document and (absent := missing_figures(out / e.task_id)):
+            console.print(
+                f"[yellow]{e.task_id}: {len(absent)} linked figure(s) missing; "
+                "`tdb dataset check` will fail.[/yellow]"
+            )
 
 
 @app.command("check")
@@ -106,7 +114,7 @@ def attach(
         str | None, typer.Option("--source", help="Provenance note for the document.")
     ] = None,
 ) -> None:
-    """Add or replace a task's source document."""
+    """Add or replace a task's source document and its figures (`images/`)."""
     try:
         manifest = attach_document(dataset_dir, task_id, document, source=source)
     except (DatasetError, OSError) as exc:
