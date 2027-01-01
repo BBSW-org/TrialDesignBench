@@ -1,0 +1,13 @@
+{
+  "output": [
+    {
+      "id": "C-003",
+      "design_element": "Multiplicity control",
+      "question": "Which hypotheses are formally tested, in what order, and how is the overall type I error rate controlled?",
+      "question_type": "extraction_only",
+      "output": {
+        "extracted_value": "Two hypotheses are formally tested in a fixed sequence. PFS is tested first at a one-sided alpha of 0.025. OS is tested at one-sided 0.025 only if the PFS test is significant (Section 9.5)."
+      }
+    }
+  ]
+}

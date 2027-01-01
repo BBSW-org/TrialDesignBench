@@ -1,0 +1,27 @@
+{
+  "description": "The explanation is right, but the code sets the correlation to 0.75 instead of sqrt(0.75).",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-001/inputs-used/1": {
+      "expected": "pass",
+      "rationale": "The answer and the code state all three inputs."
+    },
+    "C-001/method/1": {
+      "expected": "fail",
+      "rationale": "The method is judged with the code, and the code uses correlation 0.75, not sqrt(0.75)."
+    },
+    "C-001/method/2": {
+      "expected": "pass",
+      "rationale": "The code derives the level from alpha, alpha1, and t1."
+    },
+    "C-001/method/3": {
+      "expected": "pass",
+      "rationale": "The answer neither subtracts the interim level nor assumes independent looks."
+    },
+    "C-001/calculated-value/1": {
+      "expected": "fail",
+      "rationale": "0.02479 is outside 0.02493 to 0.02499."
+    }
+  }
+}

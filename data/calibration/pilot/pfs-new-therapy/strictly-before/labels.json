@@ -1,0 +1,23 @@
+{
+  "description": "Right status and kind of date, but the boundary is strictly before.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-002/answer/1": {
+      "expected": "pass",
+      "rationale": "Says censored."
+    },
+    "C-002/answer/2": {
+      "expected": "pass",
+      "rationale": "The date is the last adequate assessment, not the therapy start."
+    },
+    "C-002/answer/3": {
+      "expected": "fail",
+      "rationale": "Excludes the same-day assessment, which the rule includes."
+    },
+    "C-002/answer/4": {
+      "expected": "pass",
+      "rationale": "The answer does not call the new therapy an event."
+    }
+  }
+}

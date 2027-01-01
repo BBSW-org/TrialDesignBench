@@ -81,5 +81,7 @@ Each step has its own article:
 - [Run](run.md): `job.yaml`, network allowlists, matrices, regrading.
 - [Grade](grade.md): deterministic checks, rubric judging, scoring.
 - [Judge](judge.md): judge model, credentials, and network access.
+- [Calibration](calibration.md): measuring a judge against reviewers'
+  verdicts on fixed answers.
 - [Report](report.md): aggregation and leaderboards.
 - [Reproducibility](reproducibility.md): what is pinned and recorded.

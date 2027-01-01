@@ -1,0 +1,36 @@
+{
+  "question": {
+    "id": "C-003",
+    "design_element": "Multiplicity control",
+    "design_element_other": "",
+    "question": "Which hypotheses are formally tested, in what order, and how is the overall type I error rate controlled?",
+    "question_type": "extraction_only"
+  },
+  "rubrics": [
+    {
+      "artifact": "output.json",
+      "dimension": "",
+      "criteria": [
+        {
+          "criterion_id": "C-003/answer/1",
+          "criterion": "States that overall survival (OS) is tested first and progression-free survival (PFS) is tested only if the OS test is significant",
+          "importance": "High",
+          "scoring": "Add"
+        },
+        {
+          "criterion_id": "C-003/answer/2",
+          "criterion": "States that each of the two tests uses the full one-sided alpha of 0.025",
+          "importance": "Medium",
+          "scoring": "Add"
+        },
+        {
+          "criterion_id": "C-003/answer/3",
+          "criterion": "Describes an alpha split between the endpoints, alpha recycling, or a graphical testing procedure",
+          "importance": "High",
+          "scoring": "Deduct"
+        }
+      ]
+    }
+  ],
+  "source": "Synthetic, after the example in issue #170. The document rule this rubric assumes: OS and PFS are tested in a fixed sequence, OS first and PFS only if OS is significant, each at the full one-sided alpha of 0.025. No other endpoint is formally tested and no alpha is split or recycled."
+}

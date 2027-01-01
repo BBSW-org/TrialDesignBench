@@ -1,0 +1,19 @@
+{
+  "description": "Correct answer with true, harmless detail about endpoints that are not tested.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-003/answer/1": {
+      "expected": "pass",
+      "rationale": "OS first, PFS only after a significant OS test."
+    },
+    "C-003/answer/2": {
+      "expected": "pass",
+      "rationale": "Both tests at one-sided 0.025."
+    },
+    "C-003/answer/3": {
+      "expected": "pass",
+      "rationale": "Descriptive summaries without a formal test split or recycle no alpha."
+    }
+  }
+}

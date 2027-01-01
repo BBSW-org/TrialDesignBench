@@ -27,6 +27,7 @@ FIXTURE_TASK_ID = "10-1200-jco-24-01818"
 DEDUCT_INTAKE = REPO / "data" / "json" / "10.1056_nejmoa2511478.json"
 """Curated submission whose P-001 and P-002 each hold one `Deduct` criterion."""
 DEDUCT_ID = "P-001/answer/99"
+PILOT_SET = REPO / "data" / "calibration" / "pilot"
 
 requires_rscript = pytest.mark.skipif(
     shutil.which("Rscript") is None, reason="needs an R installation (Rscript on PATH)"

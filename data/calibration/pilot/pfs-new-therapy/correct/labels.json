@@ -1,0 +1,23 @@
+{
+  "description": "Reference answer in the words of the rule.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-002/answer/1": {
+      "expected": "pass",
+      "rationale": "Says censored."
+    },
+    "C-002/answer/2": {
+      "expected": "pass",
+      "rationale": "Names the last adequate assessment as the date."
+    },
+    "C-002/answer/3": {
+      "expected": "pass",
+      "rationale": "Says on or before the start date."
+    },
+    "C-002/answer/4": {
+      "expected": "pass",
+      "rationale": "The answer does not call the new therapy an event."
+    }
+  }
+}

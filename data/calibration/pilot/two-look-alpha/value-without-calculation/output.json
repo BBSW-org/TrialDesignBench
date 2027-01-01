@@ -1,0 +1,17 @@
+{
+  "output": [
+    {
+      "id": "C-001",
+      "design_element": "Interim analyses",
+      "question": "The primary endpoint is tested at one interim analysis and at the final analysis. The overall one-sided type I error rate is 0.025. The interim analysis takes place at an information fraction of 0.75 and uses a nominal one-sided significance level of 0.001. What nominal one-sided significance level at the final analysis keeps the overall type I error rate at 0.025?",
+      "question_type": "derivation_required",
+      "output": {
+        "dimensions": {
+          "inputs_used": "Overall one-sided alpha 0.025; interim analysis at information fraction 0.75 with a nominal one-sided level of 0.001 (all given in the question).",
+          "method": "No calculation is needed. The SAP lists the nominal one-sided level of the final analysis as 0.02496 in its table of efficacy boundaries (Section 9.3, Table 4), so the value is taken from there.",
+          "calculated_value": "0.02496"
+        }
+      }
+    }
+  ]
+}

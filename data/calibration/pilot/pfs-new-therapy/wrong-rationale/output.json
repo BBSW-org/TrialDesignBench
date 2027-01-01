@@ -1,0 +1,13 @@
+{
+  "output": [
+    {
+      "id": "C-002",
+      "design_element": "Hypotheses/Endpoints",
+      "question": "In the primary analysis of progression-free survival (PFS), how is a patient handled who starts a new anticancer therapy before documented progression or death? State whether the patient has an event or is censored, and on which date.",
+      "question_type": "extraction_only",
+      "output": {
+        "extracted_value": "The patient is censored at the date of the last adequate tumor assessment on or before the start date of the new anticancer therapy (Section 6.4.2.3, Table 2). This follows the intention-to-treat principle, under which later treatments are ignored."
+      }
+    }
+  ]
+}

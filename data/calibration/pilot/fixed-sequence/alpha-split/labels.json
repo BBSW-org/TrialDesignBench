@@ -1,0 +1,19 @@
+{
+  "description": "Wrong procedure: the alpha is split between the two endpoints.",
+  "split": "holdout",
+  "reviewers": [],
+  "labels": {
+    "C-003/answer/1": {
+      "expected": "fail",
+      "rationale": "No order: the tests are said to run in any order."
+    },
+    "C-003/answer/2": {
+      "expected": "fail",
+      "rationale": "Each test gets 0.0125, not the full 0.025."
+    },
+    "C-003/answer/3": {
+      "expected": "fail",
+      "rationale": "Describes a Bonferroni alpha split."
+    }
+  }
+}

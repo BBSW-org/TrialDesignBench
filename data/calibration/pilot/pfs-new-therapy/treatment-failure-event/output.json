@@ -1,0 +1,13 @@
+{
+  "output": [
+    {
+      "id": "C-002",
+      "design_element": "Hypotheses/Endpoints",
+      "question": "In the primary analysis of progression-free survival (PFS), how is a patient handled who starts a new anticancer therapy before documented progression or death? State whether the patient has an event or is censored, and on which date.",
+      "question_type": "extraction_only",
+      "output": {
+        "extracted_value": "A switch to another anticancer treatment is handled as treatment failure: it counts toward the PFS endpoint in the same way as progression, dated at the first dose of the new treatment (Section 6.4.2.3, Table 2)."
+      }
+    }
+  ]
+}

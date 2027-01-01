@@ -1,0 +1,27 @@
+{
+  "description": "Correct value quoted from the document; nothing is derived.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-001/inputs-used/1": {
+      "expected": "pass",
+      "rationale": "The answer and the code state all three inputs."
+    },
+    "C-001/method/1": {
+      "expected": "fail",
+      "rationale": "The answer quotes the value and solves nothing from the joint distribution."
+    },
+    "C-001/method/2": {
+      "expected": "fail",
+      "rationale": "The code assigns 0.02496 as a constant."
+    },
+    "C-001/method/3": {
+      "expected": "pass",
+      "rationale": "The answer neither subtracts the interim level nor assumes independent looks."
+    },
+    "C-001/calculated-value/1": {
+      "expected": "pass",
+      "rationale": "The reported value is the reference value, whatever its origin."
+    }
+  }
+}

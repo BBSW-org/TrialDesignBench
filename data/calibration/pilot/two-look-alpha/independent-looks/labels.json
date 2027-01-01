@@ -1,0 +1,27 @@
+{
+  "description": "Wrong method: the two analyses are treated as independent tests.",
+  "split": "holdout",
+  "reviewers": [],
+  "labels": {
+    "C-001/inputs-used/1": {
+      "expected": "pass",
+      "rationale": "The answer and the code state all three inputs."
+    },
+    "C-001/method/1": {
+      "expected": "fail",
+      "rationale": "The product rule assumes independence instead of correlation sqrt(0.75)."
+    },
+    "C-001/method/2": {
+      "expected": "pass",
+      "rationale": "The code derives the level from alpha, alpha1, and t1."
+    },
+    "C-001/method/3": {
+      "expected": "fail",
+      "rationale": "The answer states that the two tests are taken as independent."
+    },
+    "C-001/calculated-value/1": {
+      "expected": "fail",
+      "rationale": "0.02402 is outside 0.02493 to 0.02499."
+    }
+  }
+}

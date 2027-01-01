@@ -1,0 +1,27 @@
+{
+  "description": "Reference answer: bivariate normal probability with a root finder.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-001/inputs-used/1": {
+      "expected": "pass",
+      "rationale": "The answer and the code state all three inputs."
+    },
+    "C-001/method/1": {
+      "expected": "pass",
+      "rationale": "Solves the bivariate normal equation with correlation sqrt(0.75)."
+    },
+    "C-001/method/2": {
+      "expected": "pass",
+      "rationale": "The code derives the level from alpha, alpha1, and t1."
+    },
+    "C-001/method/3": {
+      "expected": "pass",
+      "rationale": "The answer neither subtracts the interim level nor assumes independent looks."
+    },
+    "C-001/calculated-value/1": {
+      "expected": "pass",
+      "rationale": "0.02496 is the reference value."
+    }
+  }
+}

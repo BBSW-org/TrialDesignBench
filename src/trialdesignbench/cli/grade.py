@@ -19,10 +19,14 @@ from trialdesignbench.judge import (
     make_judge,
 )
 
-_BACKENDS = ", ".join(JUDGE_BACKENDS)
+BACKENDS = ", ".join(JUDGE_BACKENDS)
 
 
-def _judge(kind: str | None, model: str | None, votes: int, fake_verdict: str) -> Judge:
+def judge_from_options(
+    kind: str | None, model: str | None, votes: int, fake_verdict: str
+) -> Judge:
+    """The judge `--judge`, `--judge-model`, `--judge-votes`, and
+    `--fake-verdict` select; exits with the reason when they are invalid."""
     if kind == "fake":
         if fake_verdict not in ("pass", "fail", "unclear"):
             fail("--fake-verdict must be pass, fail, or unclear")
@@ -51,7 +55,7 @@ def grade(
         str | None,
         typer.Option(
             "--judge",
-            help=f"{_BACKENDS}, or fake (default: the provider of --judge-model).",
+            help=f"{BACKENDS}, or fake (default: the provider of --judge-model).",
         ),
     ] = None,
     judge_model: Annotated[
@@ -59,7 +63,7 @@ def grade(
         typer.Option(
             "--judge-model",
             help=f"Judge model, <provider>/<model> with provider one of "
-            f"{_BACKENDS} (default: ${JUDGE_MODEL_ENV}, then {DEFAULT_JUDGE_MODEL}).",
+            f"{BACKENDS} (default: ${JUDGE_MODEL_ENV}, then {DEFAULT_JUDGE_MODEL}).",
         ),
     ] = None,
     judge_votes: Annotated[
@@ -78,7 +82,7 @@ def grade(
             submission_dir,
             rubrics,
             out,
-            _judge(judge, judge_model, judge_votes, fake_verdict),
+            judge_from_options(judge, judge_model, judge_votes, fake_verdict),
             trajectory_path=trajectory,
             rscript_timeout_sec=rscript_timeout,
         )
