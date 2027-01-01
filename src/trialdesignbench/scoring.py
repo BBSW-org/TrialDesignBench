@@ -2,6 +2,17 @@
 
 Changing any rule here must bump `SCORING_VERSION` so reports never mix
 scores computed under different rules.
+
+A rubric holds two kinds of criteria (`ScoringKind`). An `Add` criterion is a
+requirement: a `pass` earns its weight. A `Deduct` criterion is an error, such
+as a false claim or a wrong method: a `fail` takes its weight off what the
+question earned. The denominator is the weight of the `Add` criteria alone, so
+an answer that meets every requirement and commits no error scores 1, an empty
+answer scores 0, and an answer cannot earn credit for the errors it avoids.
+
+Scores move only on a clear verdict. `unclear` earns no credit and costs no
+penalty, and a question never scores below 0, so one question's penalties
+cannot cancel the credit of another.
 """
 
 from __future__ import annotations
@@ -9,12 +20,18 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from trialdesignbench.schema import CriterionResult, QuestionGrade, Verdict
+from trialdesignbench.schema import (
+    CriterionResult,
+    QuestionGrade,
+    ScoringKind,
+    Verdict,
+)
 
-SCORING_VERSION = "1"
+SCORING_VERSION = "2"
 
 DEFAULT_WEIGHTS: Mapping[str, float] = {"High": 3.0, "Medium": 2.0, "Low": 1.0}
-SCORED_KIND = "Add"
+CREDIT: ScoringKind = "Add"
+PENALTY: ScoringKind = "Deduct"
 NON_BLOCKING_CHECKS = frozenset({"numeric_format"})
 
 
@@ -36,6 +53,7 @@ class ScoringConfig:
 class QuestionScore:
     score: float | None
     earned: float
+    penalty: float
     possible: float
     counts: dict[str, int]
 
@@ -51,20 +69,27 @@ def verdict_counts(results: Iterable[CriterionResult]) -> dict[str, int]:
 def score_question(
     results: Sequence[CriterionResult], config: ScoringConfig | None = None
 ) -> QuestionScore:
-    """Weighted pass fraction over `Add` criteria.
+    """Weight of passed `Add` criteria minus failed `Deduct` ones, over `Add`.
 
-    `unclear` and `error` verdicts earn nothing. Returns `score=None` when the
-    question has no `Add` criteria (nothing to score).
+    `unclear` and `error` verdicts earn nothing and cost nothing. The score is
+    never below 0. Returns `score=None` when the question has no `Add`
+    criteria (nothing to score).
     """
     config = config or ScoringConfig()
-    scored = [r for r in results if r.scoring == SCORED_KIND]
-    possible = sum(config.weight(r.importance) for r in scored)
-    earned = sum(config.weight(r.importance) for r in scored if r.verdict == "pass")
-    counts = verdict_counts(scored)
-    if possible == 0:
-        return QuestionScore(score=None, earned=0.0, possible=0.0, counts=counts)
+    possible = earned = penalty = 0.0
+    for r in results:
+        weight = config.weight(r.importance)
+        if r.scoring == CREDIT:
+            possible += weight
+            earned += weight if r.verdict == "pass" else 0.0
+        elif r.verdict == "fail":
+            penalty += weight
     return QuestionScore(
-        score=earned / possible, earned=earned, possible=possible, counts=counts
+        score=max(0.0, earned - penalty) / possible if possible else None,
+        earned=earned,
+        penalty=penalty,
+        possible=possible,
+        counts=verdict_counts(results),
     )
 
 
@@ -79,28 +104,48 @@ def task_rubric_score(questions: Sequence[QuestionGrade]) -> float | None:
     return mean(q.score for q in questions if q.score is not None)
 
 
+def task_rubric_penalty(questions: Sequence[QuestionGrade]) -> float | None:
+    """Mean question score lost to penalties, over scored questions.
+
+    The rubric score plus this is the mean of `earned_weight / possible_weight`:
+    what the task would score if no `Deduct` criterion existed.
+    """
+    return mean(
+        q.earned_weight / q.possible_weight - q.score
+        for q in questions
+        if q.score is not None
+    )
+
+
 def dimension_means(
     questions: Sequence[QuestionGrade], config: ScoringConfig | None = None
 ) -> dict[str, float]:
-    """Weighted pass fraction per rubric dimension, pooled across questions.
+    """Score per rubric dimension, pooled across questions by weight.
 
-    Extraction questions have no dimension; they are pooled under `extraction`.
+    Each question's criteria of a dimension are scored as a question is:
+    credit minus penalties, not below 0. The dimension's score is the sum of
+    those over the sum of the `Add` weights. As in a question score, a
+    penalty never reaches past its own question, and it counts in the
+    dimension of the rubric that holds the `Deduct` criterion.
+
+    Extraction questions have no dimension; they are pooled under
+    `extraction`. A dimension without `Add` criteria is omitted.
     """
     config = config or ScoringConfig()
-    earned: dict[str, float] = {}
+    net: dict[str, float] = {}
     possible: dict[str, float] = {}
     for q in questions:
         if q.status == "unscorable":
             continue
+        by_dimension: dict[str, list[CriterionResult]] = {}
         for r in q.criteria:
-            if r.scoring != SCORED_KIND:
-                continue
-            key = r.dimension or "extraction"
-            w = config.weight(r.importance)
-            possible[key] = possible.get(key, 0.0) + w
-            if r.verdict == "pass":
-                earned[key] = earned.get(key, 0.0) + w
-    return {k: earned.get(k, 0.0) / v for k, v in sorted(possible.items()) if v > 0}
+            by_dimension.setdefault(r.dimension or "extraction", []).append(r)
+        for key, results in by_dimension.items():
+            s = score_question(results, config)
+            if s.possible:
+                net[key] = net.get(key, 0.0) + max(0.0, s.earned - s.penalty)
+                possible[key] = possible.get(key, 0.0) + s.possible
+    return {k: net[k] / possible[k] for k in sorted(possible)}
 
 
 def group_means(questions: Sequence[QuestionGrade], attr: str) -> dict[str, float]:
@@ -114,7 +159,11 @@ def group_means(questions: Sequence[QuestionGrade], attr: str) -> dict[str, floa
 
 
 def majority_verdict(votes: Sequence[Verdict]) -> Verdict:
-    """Majority across judge votes. Any `error` vote, or a tie, is not a pass."""
+    """Majority across judge votes.
+
+    Any `error` vote is an `error`. A tie is `unclear`, which moves no score:
+    a tied requirement earns nothing and a tied penalty costs nothing.
+    """
     if not votes:
         return "error"
     if "error" in votes:

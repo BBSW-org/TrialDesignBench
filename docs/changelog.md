@@ -45,6 +45,38 @@
     - With an `opencode-go/` model, OpenCode 2 loads the configuration of the
       key's Console workspace at startup. Keep that workspace free of
       instructions, skills, and MCP servers for benchmark runs.
+- `Deduct` criteria are scored as penalties (`scoring_version = "2"`, was
+  `"1"`). Before, only `Add` criteria were scored and a `Deduct` criterion
+  was left out with a warning, so a false claim next to a correct answer
+  cost nothing. Scores of version 1 are not comparable: to keep an earlier
+  job, rebuild the image and the tasks (`tdb env build`, `tdb build`) and
+  regrade it with `tdb regrade` (#167, #170, #182).
+
+    - A criterion is a requirement (`Add`) or a penalty (`Deduct`). The
+      judge is told which and judges a penalty by whether the answer commits
+      the error it describes. A verdict is read from the answer's side for
+      both kinds: `pass` is good for the answer, `fail` is bad. The judge
+      prompt changed, and with it the prompt hash recorded in every grade.
+    - Question score = max(0, weight of passed requirements - weight of
+      failed penalties) / weight of requirements. A penalty can only lower
+      a score, `unclear` changes nothing, and a question score is never
+      negative. An unanswered question fails its requirements and is not
+      charged its penalties. The breakdown by rubric dimension applies the
+      same rule to each question's criteria of a dimension.
+    - `grade.json` has the new `rubric_penalty` (rubric score lost to
+      penalties) and `questions[].penalty_weight`, and no
+      `questions[].excluded_criteria`. `tdb grade` and `tdb report` show the
+      penalty, and a penalty in `reward-details.json` has a negative weight.
+      `schema_version` is `"2"`.
+    - `tdb dataset import` fails on a `scoring` value other than `Add` or
+      `Deduct`, where it used to import the criterion and leave it out of
+      every score, and on a question without an `Add` criterion, which only
+      `tdb dataset check` used to report. The Dataset article says how to
+      write a `Deduct` criterion.
+- `tdb report` stops with an error on a grade of another scoring version
+  where it used to report it under the current one, and a trial without a
+  readable `grade.json` is an errored trial where it used to take its score
+  from `reward.json` (#182).
 
 ### Improvements
 

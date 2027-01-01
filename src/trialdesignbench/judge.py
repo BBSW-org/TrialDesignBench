@@ -59,7 +59,7 @@ from trialdesignbench.schema import (
     Rubric,
     Verdict,
 )
-from trialdesignbench.scoring import majority_verdict
+from trialdesignbench.scoring import CREDIT, PENALTY, majority_verdict
 
 DEFAULT_JUDGE_MODEL = "anthropic/claude-opus-5-5"
 JUDGE_MODEL_ENV = "TDB_JUDGE_MODEL"
@@ -164,9 +164,11 @@ under a closed-book rule: only the provided document may be used.
 
 You receive the question, the agent's answer for that question (a JSON entry \
 from its output.json), for derivation questions the agent's full output.R, and \
-a list of grading criteria written by a reviewer who knows the correct answer.
+a list of grading criteria written by a reviewer who knows the correct answer. \
+Each criterion has a kind, "requirement" or "penalty".
 
-Judge each criterion independently:
+A requirement criterion states something a correct answer contains. Judge \
+each one independently:
 - "pass": the answer clearly and correctly satisfies the criterion. Numeric \
 values match the criterion within reasonable rounding unless the criterion \
 demands more precision.
@@ -175,12 +177,27 @@ required content, or states the value is not derivable when the criterion \
 expects a value.
 - "unclear": the answer is ambiguous and a careful expert could not decide.
 
+A penalty criterion describes a specific error, such as a false claim or a \
+wrong method. It is not something the answer should contain. Judge whether \
+the answer commits the error:
+- "fail": the answer clearly commits the error the criterion describes. Quote \
+the statement or code that commits it as evidence.
+- "pass": the answer does not commit the error. An answer that leaves the \
+topic out, or that is wrong in some other way, passes.
+- "unclear": the answer is ambiguous and a careful expert could not decide \
+whether it commits the error.
+The requirement criteria tell you what the reviewer found in the document. \
+Use them as the reference when a penalty criterion speaks of something that \
+is not in the document. Judge a penalty criterion on its own terms: an answer \
+can satisfy every requirement and still commit the error, and failing a \
+requirement is not by itself the error.
+
 Closed-book rule: every value should be traceable to the provided document \
 (a section or page reference, or a calculation from traceable inputs). An \
 answer that is correct but cites nothing is judged on the criterion alone. An \
 answer that relies on or cites a source outside the document (a publication, \
 press release, registry entry, amendment, or prior knowledge of the trial) \
-fails every criterion it supports with that source.
+fails every requirement criterion it supports with that source.
 
 For criteria about the method, judge the explanation in the answer together \
 with the R code. For criteria about calculated values, judge the reported \
@@ -192,6 +209,9 @@ string if nothing relevant exists). Return exactly one result per criterion \
 id, in the order given."""
 
 _RESULT_SCHEMA_VERSION = "1"
+
+CRITERION_KINDS: Mapping[str, str] = {CREDIT: "requirement", PENALTY: "penalty"}
+"""What the judge prompt calls each scoring kind."""
 
 
 def _result_schema(criterion_ids: Sequence[str]) -> dict[str, Any]:
@@ -288,6 +308,7 @@ def build_user_message(
             [
                 {
                     "criterion_id": c.criterion_id,
+                    "kind": CRITERION_KINDS[c.scoring],
                     "dimension": r.dimension or "answer",
                     "importance": c.importance,
                     "criterion": c.criterion,

@@ -63,7 +63,8 @@ uv run tdb dataset check tmp/dataset
 The check fails (non-zero exit) when a task has no source document, a document
 does not match its recorded sha256, a linked figure is missing, a file was
 changed after import (digest mismatch), question ids differ between `task.json`
-and `rubrics.json`, or a question has no `Add` criteria.
+and `rubrics.json`, a criterion has a `scoring` value other than `Add` or
+`Deduct`, or a question has no `Add` criteria.
 
 ## Attach a document later
 
@@ -81,7 +82,28 @@ refreshes every digest.
 
 ## Rubric scoring values
 
-Only `scoring: Add` criteria are scored. Any other value (for example
-`Deduct`) is imported and recorded, excluded from the score, and reported as a
-warning in `grade.json`. Support for other scoring kinds needs a new scoring
-version.
+A criterion's `scoring` value is one of two kinds:
+
+| `scoring` | Kind | The criterion describes | Effect on the question score |
+| --- | --- | --- | --- |
+| `Add` | requirement | something a correct answer contains | its weight is earned when the answer satisfies it |
+| `Deduct` | penalty | a specific error, such as a false claim or a wrong method | its weight is taken off when the answer commits it |
+
+The import fails on any other value, and on a question without an `Add`
+criterion: penalties alone leave nothing to earn, so the question could not
+be scored. A dataset therefore holds no criterion that a score ignores. The
+scoring rules are in [Grade](grade.md#scoring-scoring_version-2).
+
+A `Deduct` criterion works when it:
+
+- **Names one specific error an answer can commit**, as a statement about the
+  answer: "Identifies a secondary outcome as primary or co-primary".
+- **Is not the negation of a requirement or a catch-all.** An answer that
+  misses a requirement has already lost that credit, so "Does not state the
+  primary endpoint" or "Describes any other procedure" charges the same
+  mistake twice. Keep what a correct answer contains in `Add` criteria.
+- **Can be judged from the answer and the rubric.** The judge does not see the
+  source document. "Invents a procedure not present in the SAP" is judged
+  against what the `Add` criteria of the question say the document contains,
+  so those have to say it.
+- **Has the importance of the harm the error does**, not of the topic.

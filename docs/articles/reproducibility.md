@@ -26,7 +26,8 @@ digests and git commits).
   the pinned version as Harbor's agent `version`, and the image records
   every agent pin as a label that `tdb run` checks.
 - Scoring rules carry `scoring_version`; changing weights or aggregation
-  requires a new version.
+  requires a new version, and `tdb report` refuses grades of another
+  version.
 - The judge prompt and response schema are hashed into every `grade.json`.
 
 ## Re-scoring

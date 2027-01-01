@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import FIXTURE_TASK_ID, ok_rscript
+from tests.conftest import DEDUCT_ID, FIXTURE_TASK_ID, ok_rscript, with_deduct
+from trialdesignbench.dataset import load_rubrics
 from trialdesignbench.grade import grade_directory
 from trialdesignbench.judge import FakeJudge
 from trialdesignbench.report import (
@@ -161,6 +162,56 @@ def test_standalone_grades_are_comparable(
     assert (agent.agent, agent.model) == ("standalone", "external-lab")
     assert agent.effort is None and leaderboard(report)[0]["effort"] == "default"
     assert agent.mean_score == 1.0
+
+
+def test_grades_of_another_scoring_version_are_refused(job: Path) -> None:
+    # Scores under other rules are neither reported beside these nor zeroed.
+    path = job / "a__1" / "verifier" / "grade.json"
+    grade = json.loads(path.read_text())
+    assert grade["scoring_version"] == build_report([job]).scoring_version == "2"
+    grade["scoring_version"] = "1"
+    path.write_text(json.dumps(grade))
+    with pytest.raises(ReportError, match="scoring version 1.*tdb regrade"):
+        build_report([job])
+
+
+def test_trial_without_grade_json_has_no_score(job: Path) -> None:
+    # reward.json alone does not say which scoring version produced it.
+    verifier = job / "a__1" / "verifier"
+    (verifier / "grade.json").unlink()
+    assert json.loads((verifier / "reward.json").read_text())["reward"] == 1.0
+    trial = next(t for t in build_report([job]).trials if t.trial_name == "a__1")
+    assert (trial.status, trial.score) == ("error", 0.0)
+    assert trial.error == "no verifier output"
+
+
+def test_score_lost_to_penalties_is_reported(
+    tmp_path: Path, make_submission: Callable[..., Path], rubrics_path: Path
+) -> None:
+    rubrics = with_deduct(load_rubrics(rubrics_path))
+    patched = tmp_path / "rubrics.json"
+    patched.write_text(rubrics.model_dump_json())
+    root = tmp_path / "ext"
+    for name, verdict in (("clean", "pass"), ("penalized", "fail")):
+        sub = make_submission(name=name)
+        grade_directory(
+            sub,
+            patched,
+            root / name / FIXTURE_TASK_ID,
+            FakeJudge({DEDUCT_ID: verdict}, default="pass"),  # type: ignore[dict-item]
+            trajectory_path=sub / "trajectory.json",
+            run_rscript=ok_rscript,
+        )
+    n = len(rubrics.questions)
+    clean, penalized = (build_report([root / name]) for name in ("clean", "penalized"))
+    assert clean.agents[0].rubric_penalty == 0.0
+    assert "lost to penalties" not in render_markdown(clean)
+    (agent,) = penalized.agents
+    assert agent.rubric_penalty == pytest.approx((3 / 8) / n)
+    assert agent.mean_score == pytest.approx(1 - (3 / 8) / n)
+    assert f"Rubric score lost to penalties: {(3 / 8) / n:.4f}" in render_markdown(
+        penalized
+    )
 
 
 def test_zeroed_trial_listed_with_violations(

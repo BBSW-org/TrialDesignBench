@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 TaskType = Literal["reproduction"]
 """Kind of benchmark task. Only reproduction exists today; design generation
@@ -21,7 +21,15 @@ TaskType = Literal["reproduction"]
 
 QuestionType = Literal["extraction_only", "derivation_required"]
 Importance = Literal["High", "Medium", "Low"]
+ScoringKind = Literal["Add", "Deduct"]
+"""How a criterion is scored. `Add` is a requirement: the answer earns the
+criterion's weight when it satisfies it. `Deduct` is an error: the answer
+loses the weight when it commits it."""
 Verdict = Literal["pass", "fail", "unclear", "error"]
+"""Outcome of one criterion, from the answer's side whatever the kind:
+`pass` is a satisfied requirement or an error the answer does not commit,
+`fail` an unsatisfied requirement or an error it commits. `unclear` changes
+no score and `error` means the judge could not decide."""
 CheckStatus = Literal["pass", "fail", "error"]
 QuestionStatus = Literal["scored", "unscorable", "error"]
 GradeStatus = Literal["ok", "zeroed", "error"]
@@ -137,9 +145,7 @@ class Criterion(_Model):
     criterion_id: str
     criterion: str
     importance: Importance
-    scoring: str = Field(
-        description="`Add` is scored; any other value is recorded but excluded."
-    )
+    scoring: ScoringKind
 
 
 class Rubric(_Model):
@@ -239,7 +245,7 @@ class CriterionResult(_Model):
     question_id: str
     dimension: str
     importance: Importance
-    scoring: str
+    scoring: ScoringKind
     verdict: Verdict
     rationale: str
     evidence: str = ""
@@ -253,12 +259,19 @@ class QuestionGrade(_Model):
     question_type: QuestionType
     design_element: str
     status: QuestionStatus
-    score: float | None
-    earned_weight: float
-    possible_weight: float
-    counts: dict[str, int]
+    score: float | None = Field(
+        description="`earned_weight` minus `penalty_weight`, not below 0, over "
+        "`possible_weight`. None when the question has no `Add` criteria."
+    )
+    earned_weight: float = Field(description="Weight of the `Add` criteria passed.")
+    penalty_weight: float = Field(
+        description="Weight of the `Deduct` criteria failed: errors the answer commits."
+    )
+    possible_weight: float = Field(description="Weight of all `Add` criteria.")
+    counts: dict[str, int] = Field(
+        description="Verdicts over every criterion of the question, both kinds."
+    )
     criteria: tuple[CriterionResult, ...]
-    excluded_criteria: tuple[CriterionResult, ...] = ()
     warnings: tuple[str, ...] = ()
 
 
@@ -284,6 +297,10 @@ class TaskGrade(_Model):
     score: float = Field(description="Reward score written to reward.json.")
     rubric_score: float | None = Field(
         description="Mean question score regardless of gating failures."
+    )
+    rubric_penalty: float | None = Field(
+        description="Mean question score lost to `Deduct` criteria: "
+        "`rubric_score` would be this much higher without penalties."
     )
     deterministic_pass_fraction: float
     zero_reasons: tuple[str, ...]
@@ -447,6 +464,10 @@ class AgentAggregate(_Model):
     by_question_type: dict[str, float]
     by_design_element: dict[str, float]
     by_dimension: dict[str, float]
+    rubric_penalty: float | None = Field(
+        description="Mean over graded trials of the rubric score lost to "
+        "`Deduct` criteria. None without a graded trial."
+    )
     input_tokens: int
     output_tokens: int
     cost_usd: float | None

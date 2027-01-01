@@ -28,7 +28,7 @@ from trialdesignbench.schema import (
     TaskGrade,
     TrialSummary,
 )
-from trialdesignbench.scoring import SCORING_VERSION
+from trialdesignbench.scoring import SCORING_VERSION, mean
 
 DEFAULT_THRESHOLD = 0.8
 
@@ -60,8 +60,22 @@ def _read_json(path: Path) -> Any:
 
 
 def _load_grade(path: Path) -> tuple[TaskGrade | None, str | None]:
+    """A `grade.json`, or why it cannot be used.
+
+    A grade of another scoring version is a `ReportError`: its score follows
+    other rules, so it can be neither reported beside the others nor counted
+    as a failed trial.
+    """
     if not path.is_file():
         return None, None
+    raw = _read_json(path)
+    version = raw.get("scoring_version") if isinstance(raw, dict) else None
+    if isinstance(version, str) and version != SCORING_VERSION:
+        raise ReportError(
+            f"{path} was scored under scoring version {version}; this package "
+            f"reports scoring version {SCORING_VERSION}. Regrade the job with "
+            "`tdb regrade`, or report it with the package version that graded it."
+        )
     try:
         return TaskGrade.model_validate_json(path.read_text(encoding="utf-8")), None
     except ValidationError as exc:
@@ -90,7 +104,6 @@ def _summary_from_grade(
     model: str,
     grade: TaskGrade | None,
     grade_error: str | None,
-    reward: dict[str, Any] | None,
     exception: str | None,
     usage: tuple[int | None, int | None, float | None] = (None, None, None),
     effort: str | None = None,
@@ -117,19 +130,9 @@ def _summary_from_grade(
             zero_reasons=grade.zero_reasons,
             error=exception,
         )
+    # A trial without a readable grade.json has no score: reward.json alone
+    # does not say which scoring version produced it.
     error = grade_error or exception
-    if reward is not None and error is None:
-        # Fallback: reward.json without grade.json (older grader). No detail.
-        score = float(reward.get("reward", reward.get("score", 0.0)))
-        return TrialSummary(
-            **common,
-            status="graded",
-            score=score,
-            rubric_score=reward.get("rubric"),
-            network_violations=0,
-            zero_reasons=(),
-            error="grade.json missing; scored from reward.json",
-        )
     return TrialSummary(
         **common,
         status="error",
@@ -183,7 +186,6 @@ def load_job(job_dir: Path) -> tuple[list[_Trial], set[str], list[str]]:
                 )
             continue
         grade, grade_error = _load_grade(trial_dir / "verifier" / "grade.json")
-        reward = _read_json(trial_dir / "verifier" / "reward.json")
         summary = _summary_from_grade(
             trial_dir.name,
             task_id,
@@ -191,7 +193,6 @@ def load_job(job_dir: Path) -> tuple[list[_Trial], set[str], list[str]]:
             model,
             grade,
             grade_error,
-            reward if isinstance(reward, dict) else None,
             exception,
             _usage(trial_dir, result),
             effort,
@@ -207,7 +208,6 @@ def load_standalone(root: Path) -> tuple[list[_Trial], set[str]]:
     for task_dir in sorted(p for p in root.iterdir() if p.is_dir()):
         expected.add(task_dir.name)
         grade, grade_error = _load_grade(task_dir / "grade.json")
-        reward = _read_json(task_dir / "reward.json")
         summary = _summary_from_grade(
             f"{root.name}/{task_dir.name}",
             grade.task_id if grade else task_dir.name,
@@ -215,7 +215,6 @@ def load_standalone(root: Path) -> tuple[list[_Trial], set[str]]:
             root.name,
             grade,
             grade_error,
-            reward if isinstance(reward, dict) else None,
             None,
         )
         trials.append(_Trial(summary, grade))
@@ -296,6 +295,9 @@ def aggregate(
                 by_question_type=_mean_dicts(g.by_question_type for g in grades),
                 by_design_element=_mean_dicts(g.by_design_element for g in grades),
                 by_dimension=_mean_dicts(g.by_dimension for g in grades),
+                rubric_penalty=mean(
+                    g.rubric_penalty for g in grades if g.rubric_penalty is not None
+                ),
                 input_tokens=sum(t.summary.input_tokens or 0 for t in group),
                 output_tokens=sum(t.summary.output_tokens or 0 for t in group),
                 cost_usd=None
@@ -420,6 +422,8 @@ def render_markdown(report: ReportSummary) -> str:
                     f"{title} (rubric score): "
                     + ", ".join(f"{k} {v:.4f}" for k, v in data.items()),
                 ]
+        if a.rubric_penalty:
+            lines += ["", f"Rubric score lost to penalties: {a.rubric_penalty:.4f}"]
     flagged = [t for t in report.trials if t.network_violations or t.status != "graded"]
     if flagged:
         lines += [

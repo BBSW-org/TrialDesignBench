@@ -47,13 +47,15 @@ from trialdesignbench.schema import (
     TaskGrade,
 )
 from trialdesignbench.scoring import (
+    CREDIT,
     NON_BLOCKING_CHECKS,
-    SCORED_KIND,
+    PENALTY,
     ScoringConfig,
     dimension_means,
     group_means,
     reward_score,
     score_question,
+    task_rubric_penalty,
     task_rubric_score,
 )
 
@@ -533,7 +535,13 @@ def check_trajectory(
 # ---------------------------------------------------------------------------
 
 
-def _excluded(q: QuestionRubrics) -> list[CriterionResult]:
+def _unanswered(q: QuestionRubrics) -> list[CriterionResult]:
+    """Verdicts for a question the submission does not answer.
+
+    A missing answer satisfies no requirement and commits no error: it loses
+    the credit once and is not charged a penalty on top.
+    """
+    message = f"no answer for {q.question.id} in {OUTPUT_JSON}"
     return [
         CriterionResult(
             criterion_id=c.criterion_id,
@@ -541,12 +549,10 @@ def _excluded(q: QuestionRubrics) -> list[CriterionResult]:
             dimension=r.dimension,
             importance=c.importance,
             scoring=c.scoring,
-            verdict="unclear",
-            rationale=f"scoring {c.scoring!r} is not supported; excluded from the "
-            "score and not judged",
+            verdict="pass" if c.scoring == PENALTY else "fail",
+            rationale=message,
         )
         for r, c in q.criteria()
-        if c.scoring != SCORED_KIND
     ]
 
 
@@ -557,22 +563,15 @@ def grade_question(
     judge: Judge,
     config: ScoringConfig,
 ) -> tuple[QuestionGrade, list[dict[str, Any]]]:
-    """Judge one question's `Add` criteria; judge failures become `error` verdicts."""
+    """Judge every criterion of one question, requirements and penalties alike.
+
+    Judge failures become `error` verdicts, whatever the kind of the criterion.
+    """
     question = q.question
-    scored = [(r, c) for r, c in q.criteria() if c.scoring == SCORED_KIND]
-    excluded = _excluded(q)
-    warnings = (
-        [
-            (
-                f"{question.id}: {len(excluded)} criterion(s) with unsupported scoring "
-                f"{sorted({c.scoring for c in excluded})} excluded from the score"
-            )
-        ]
-        if excluded
-        else []
-    )
+    criteria = q.criteria()
+    warnings: list[str] = []
     exchanges: list[dict[str, Any]] = []
-    if not scored:
+    if not any(c.scoring == CREDIT for _, c in criteria):
         warnings.append(f"{question.id}: no `Add` criteria; question is unscorable")
         grade = QuestionGrade(
             question_id=question.id,
@@ -581,44 +580,33 @@ def grade_question(
             status="unscorable",
             score=None,
             earned_weight=0.0,
+            penalty_weight=0.0,
             possible_weight=0.0,
             counts={"pass": 0, "fail": 0, "unclear": 0, "error": 0},
             criteria=(),
-            excluded_criteria=tuple(excluded),
             warnings=tuple(warnings),
         )
         return grade, exchanges
     if entry is None:
-        results = [
-            CriterionResult(
-                criterion_id=c.criterion_id,
-                question_id=question.id,
-                dimension=r.dimension,
-                importance=c.importance,
-                scoring=c.scoring,
-                verdict="fail",
-                rationale=f"no answer for {question.id} in {OUTPUT_JSON}",
-            )
-            for r, c in scored
-        ]
+        results = _unanswered(q)
     else:
         artifacts = JudgeArtifacts(output_entry=entry, output_r=output_r)
         try:
-            output = judge.judge(question, scored, artifacts)
+            output = judge.judge(question, criteria, artifacts)
             results = list(output.results)
             exchanges = list(output.exchanges)
             got = [r.criterion_id for r in results]
-            want = [c.criterion_id for _, c in scored]
+            want = [c.criterion_id for _, c in criteria]
             if sorted(got) != sorted(want):
                 raise RuntimeError(
                     f"judge returned criteria {sorted(got)}, expected {sorted(want)}"
                 )
         except Exception as exc:  # noqa: BLE001 - every judge failure must be recorded
             results = error_results(
-                question, scored, f"judge error: {type(exc).__name__}: {exc}"
+                question, criteria, f"judge error: {type(exc).__name__}: {exc}"
             )
             exchanges.append({"error": f"{type(exc).__name__}: {exc}"})
-    order = {c.criterion_id: i for i, (_, c) in enumerate(scored)}
+    order = {c.criterion_id: i for i, (_, c) in enumerate(criteria)}
     results.sort(key=lambda r: order[r.criterion_id])
     s = score_question(results, config)
     status = "error" if s.counts["error"] else "scored"
@@ -633,10 +621,10 @@ def grade_question(
         status=status,
         score=s.score,
         earned_weight=s.earned,
+        penalty_weight=s.penalty,
         possible_weight=s.possible,
         counts=s.counts,
         criteria=tuple(results),
-        excluded_criteria=tuple(excluded),
         warnings=tuple(warnings),
     )
     return grade, exchanges
@@ -722,6 +710,7 @@ def grade_submission(
         status=status,
         score=reward_score(rubric, zero_reasons),
         rubric_score=rubric,
+        rubric_penalty=task_rubric_penalty(questions),
         deterministic_pass_fraction=passed / len(checks),
         zero_reasons=tuple(zero_reasons),
         checks=tuple(checks),
@@ -754,6 +743,31 @@ def reward_json(grade: TaskGrade) -> dict[str, float]:
         "score": grade.score,
         "rubric": grade.rubric_score if grade.rubric_score is not None else 0.0,
         "deterministic": grade.deterministic_pass_fraction,
+    }
+
+
+def _criterion_detail(
+    result: CriterionResult, texts: Mapping[str, str], config: ScoringConfig
+) -> dict[str, Any]:
+    """One criterion as `value * weight`, its share of the question's credit.
+
+    A penalty has a negative weight and the value 1 when the answer commits
+    the error, so the products of a question add up to credit minus penalties.
+    """
+    text = texts.get(result.criterion_id, result.criterion_id)
+    weight = config.weight(result.importance)
+    if result.scoring == PENALTY:
+        text, weight, counted = f"Penalty: {text}", -weight, "fail"
+    else:
+        counted = "pass"
+    return {
+        "name": result.criterion_id,
+        "description": text,
+        "value": 1.0 if result.verdict == counted else 0.0,
+        "raw": result.verdict,
+        "weight": weight,
+        "reasoning": result.rationale,
+        **({"error": result.rationale} if result.verdict == "error" else {}),
     }
 
 
@@ -792,18 +806,7 @@ def reward_details(
         details[q.question_id] = {
             "kind": "llm_judge",
             "score": q.score if q.score is not None else 0.0,
-            "criteria": [
-                {
-                    "name": r.criterion_id,
-                    "description": texts.get(r.criterion_id, r.criterion_id),
-                    "value": 1.0 if r.verdict == "pass" else 0.0,
-                    "raw": r.verdict,
-                    "weight": config.weight(r.importance),
-                    "reasoning": r.rationale,
-                    **({"error": r.rationale} if r.verdict == "error" else {}),
-                }
-                for r in q.criteria
-            ],
+            "criteria": [_criterion_detail(r, texts, config) for r in q.criteria],
             "judge": {"model": grade.judge.model or grade.judge.name},
             "warnings": [f"status: {q.status}", *q.warnings],
         }
