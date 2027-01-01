@@ -10,7 +10,7 @@ versions = {}
 for agent, package in {
     "claude-code": "@anthropic-ai/claude-code",
     "codex": "@openai/codex",
-    "opencode": "@opencode-ai/sdk",
+    "opencode": "@opencode/cli",
 }.items():
     with urlopen(
         f"https://registry.npmjs.org/{package}/latest", timeout=30

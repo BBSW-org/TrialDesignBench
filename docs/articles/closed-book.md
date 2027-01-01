@@ -6,9 +6,11 @@ a reference for future decisions (rather than a usage guide).
 The policy itself is described in [Environment](environment.md#network-policy-closed-book)
 and the per-agent settings in [Agents](agents.md#closed-book-settings).
 
-The findings come from reading Harbor 0.23.0's source and from live probe
-runs on 2026-09-27 with the latest agent versions at the time. Rerun the
-[probe](#probing-an-agent) before relying on them for a newer agent version.
+The findings come from reading Harbor's source (0.23.0, and 0.31.0 for how
+the allowlist is enforced) and from live probe runs on 2026-09-27 with the
+latest agent versions at the time; the OpenCode rows describe OpenCode
+2.7.0, read and run on 2027-01-01. Rerun the [probe](#probing-an-agent)
+before relying on them for a newer agent version.
 
 ## Summary
 
@@ -37,8 +39,10 @@ sidecar's network namespace (`network_mode: service:<sidecar>`).
 Only the sidecar gets `NET_ADMIN` and `NET_RAW`.
 
 - nftables rules in the shared namespace redirect all outbound TCP to the
-  proxy and reject every other protocol, except DNS to the resolver in
-  `/etc/resolv.conf` and ICMP.
+  proxy and reject every other protocol. DNS queries to the resolver in
+  `/etc/resolv.conf` are redirected to the sidecar, which answers them for
+  allowlisted hostnames only; ICMP passes only to allowlisted IP addresses,
+  of which `tdb run` lists none.
 - The proxy sniffs the TLS SNI or HTTP `Host` of each connection and lets it
   through only if the name matches the allowlist file. When no name can be
   sniffed, the original destination address is matched instead, which never
@@ -61,9 +65,9 @@ Consequences:
   such as `HTTPS_PROXY` are advisory and ignored by some runtimes.
 - The agent cannot alter the rules even as root in the task container, and
   tasks run it as the unprivileged `agent` user anyway.
-- DNS resolution works (`getent hosts clinicaltrials.gov` succeeds), so a DNS
-  tunnel is theoretically possible. No agent does this on its own, and
-  training data is a far larger leak; it is an accepted residual.
+- DNS is answered for allowlisted hostnames only (since Harbor 0.31.0; the
+  network canary's `curl` to a blocked site now fails to resolve it, exit
+  6), which closes the DNS tunnel that earlier versions left open.
 
 ## Where each agent's web tools run
 
@@ -78,8 +82,8 @@ probed" rely on vendor documentation and Harbor's adapter source.
 | `codex` | `web_search` | OpenAI's hosted web search tool, with `search` and `open_page` actions; defaults to `live` under Harbor's bypass-sandbox flag | **Not blocked**: search results and the `<title>` of example.com both came back | `web_search=disabled` |
 | `grok-build` | `web_search` | xAI server-side (docs, not probed) | Presumed not blocked | `disable_web_search=true`, pinned in `/etc/grok/requirements.toml` |
 | `grok-build` | `web_fetch` | In the CLI (docs, not probed) | Presumed blocked | `web_fetch=false`, same file |
-| `opencode` | `websearch` | Exa's or Parallel's hosted MCP service on their own hosts; off unless `OPENCODE_ENABLE_EXA` or `OPENCODE_ENABLE_PARALLEL` is set (docs, not probed) | Blocked by the allowlist (other hosts) | `permission` deny, belt and braces |
-| `opencode` | `webfetch` | In the CLI (docs, not probed) | Blocked | `permission` deny, belt and braces |
+| `opencode` | `websearch` | A hosted search service on its own host (Exa, Firecrawl, Parallel, Tavily, or TinyFish need no key); offered to the model by default (source; offered in a run without settings) | Blocked by the allowlist (other hosts; source, not probed) | `permissions` and `policies` denies, pinned in `/etc/opencode/opencode.json`: the tool is gone from the model's list (run) |
+| `opencode` | `fetch` in a Code Mode script (the `execute` tool); OpenCode 2 has no `webfetch` tool | In the CLI; returned example.com with open egress and no settings (run) | Blocked by the allowlist (source, not probed) | same denies on `webfetch`: `Permission denied: webfetch` (run), also with user and project config that allow it |
 | `antigravity-sdk` | `search_web` | A Gemini API server call (`CORTEX_STEP_TYPE_SEARCH_WEB: GenerateContent`) | **Not blocked**: reached Google and failed only on the key's grounding quota | none through Harbor; refused |
 | `antigravity-sdk` | `read_url_content` | A local fetch by the SDK's harness binary | Blocked (`Get "https://example.com/": EOF`) | refused |
 | `antigravity-cli` | web search | The same Google backend (not probed) | Presumed not blocked | no settings key; refused |
@@ -92,7 +96,15 @@ Two more observations from the probes:
   command of the Claude Code and Codex runs. Its tool-name list is tuned to
   the supported agents: `search_web`, `read_url_content`, `SearchWeb`, and
   `FetchURL` are not in it and would be caught only when a URL appears in
-  the arguments.
+  the arguments. The same holds for OpenCode's Code Mode `fetch`: the scan
+  sees an `execute` call and flags it for the URL in its script, or for a
+  network command such as `curl` there. It does not flag every `fetch`,
+  because a script may also call OpenCode's own local API
+  (`fetch("opencode:///...")`).
+- OpenCode writes only the main session to the JSON stream Harbor converts,
+  so tool calls of its subagents are not in the trajectory. The denies
+  apply to every OpenCode agent and the allowlist to the whole container,
+  but the scan cannot see those calls.
 - Harbor's Antigravity SDK runner did not record the failed `search_web` and
   `read_url_content` steps as tool calls in the ATIF trajectory. Detection
   cannot be assumed for an agent until a probe shows its web tool calls in

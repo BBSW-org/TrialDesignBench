@@ -29,10 +29,12 @@ class Provider:
     """Hostname the API is reached at (exact, no wildcards, for allowlists)."""
     harbor_credential: bool = True
     """True when Harbor's model connection for the provider passes `key_env`
-    to the agent itself. False when Harbor has no mapping for it: `tdb run`
-    then adds `key_env = "${key_env}"` to `agents[].env`, which Harbor
-    resolves from the host environment at launch, so the value is still
-    never written to `job.yaml`."""
+    to the agent itself. False when Harbor has no mapping for it and would
+    fall back to the default key of the agent's adapter, a key of another
+    provider: `tdb run` then names `key_env` in `agents[].model_api_key_name`,
+    and Harbor passes that variable alone. Either way Harbor reads the value
+    from the host environment at launch, so it is never written to
+    `job.yaml`."""
 
 
 # Exact hostnames only (no wildcards) so the policy stays portable.

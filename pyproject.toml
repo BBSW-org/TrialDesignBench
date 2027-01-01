@@ -39,7 +39,7 @@ judge-xai = ["xai-sdk>=1.20.0"]
 judge = ["trialdesignbench[judge-anthropic,judge-openai,judge-xai]"]
 # Harbor runs agents in Docker (`tdb run`, `tdb regrade`). It is an optional
 # extra so the core package stays light.
-harbor = ["harbor==0.23.0"]
+harbor = ["harbor==0.31.0"]
 
 [project.scripts]
 tdb = "trialdesignbench.cli.main:main"
@@ -86,7 +86,7 @@ dev = [
     "xai-sdk>=1.20.0",
     # The pinned Harbor, so the agent classes in `trialdesignbench.harbor_agents`
     # are type checked and tested against the adapters they subclass.
-    "harbor==0.23.0",
+    "harbor==0.31.0",
     "isort>=8.0.1",
     "mkdocstrings-python>=2.0.3",
     "mypy>=2.0.0",

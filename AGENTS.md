@@ -14,7 +14,7 @@ statistical designs.
 
 1. **Harbor is the execution backend, not the benchmark definition.** We own
    the task schema, task materialization, grader, scoring rules, aggregation,
-   and provenance. Harbor (v0.23.0) runs first-party agent harnesses in Docker.
+   and provenance. Harbor (v0.31.0) runs first-party agent harnesses in Docker.
 2. **Integrate with Harbor through files only**: the task directory format, a
    generated `job.yaml` passed to `harbor run -c`, and the job directory it
    writes. Never `import harbor` in core modules. `harbor` is the optional
@@ -58,8 +58,8 @@ src/trialdesignbench/
   grade.py         deterministic checks + rubric judging + outputs (delicate)
   scoring.py       versioned scoring rules, pure functions
   agents.py        supported agents: providers, credentials, hosts, closed-book settings
-  harbor_agents.py Harbor plugin: Harbor's adapters with a file-based instruction
-                   transport (Harbor's own transport dies on instructions > 128 KiB)
+  harbor_agents.py Harbor plugin: Harbor's adapters with the instruction kept off
+                   exec argv and env (an argument over 128 KiB kills the trial)
   run.py           job.yaml, allowlists, auth validation, plugin copy, harbor invocation
   canary.py        network canary Harbor task
   report.py        job dirs / grade dirs -> ReportSummary + leaderboard
@@ -89,20 +89,36 @@ src/trialdesignbench/
   (`tdb_harbor_agents:<harbor_class>`), never through Harbor's agent `name`:
   Harbor resolves a valid `name` first and would skip the plugin. The plugin
   classes subclass Harbor's adapters and change only how the rendered
-  instruction reaches the CLI (an uploaded file read through a shell
-  variable, stdin, or `--prompt-file`); `name()`, `version()`, kwargs,
-  credentials, and trajectories are inherited, so `result.json` still says
-  `claude-code`, `codex`, `grok-build`, or `opencode`. A launch command the
-  plugin does not recognize fails the trial with `InstructionTransportError`
-  rather than falling back to the old transport. Re-check the plugin's tests
-  against each new Harbor version before bumping the pin; it passes on
-  0.23.0 and 0.24.0.
-- Harbor's adapters for some agents (grok-build, opencode) reinstall the CLI
-  at every setup regardless of the image, so preinstalling them does not
-  help; they get `setup_hosts` and the pin as Harbor's `version` kwarg.
-  Closed-book settings Harbor cannot overwrite (for example
-  `/etc/grok/requirements.toml`) belong in the image. Validate new kwargs
-  with `harbor agent schema <name>`; Harbor rejects unknown kwargs.
+  instruction reaches the CLI. Harbor's adapters for Claude Code, Codex, and
+  OpenCode deliver it through an uploaded file themselves, so their classes
+  only guard that; Grok Build's still passes an argument, which its class
+  rewrites to `--prompt-file`. `name()`, `version()`, kwargs, credentials,
+  and trajectories are inherited, so `result.json` says `claude-code`,
+  `codex`, `grok-build`, or `opencode-v2`. A command that carries the
+  instruction in a way the plugin has no rule for fails the trial with
+  `InstructionTransportError`. Re-check the plugin's tests against each new
+  Harbor version before bumping the pin; it passes on 0.31.0.
+- An agent has two names. `AgentProfile.name` is tdb's (`tdb run --agent`,
+  manifests, reports) and `harbor_name` is what Harbor calls the adapter the
+  plugin class subclasses, which `result.json` records. They differ for
+  OpenCode only: Harbor keeps its OpenCode 1.x adapter as `opencode` and
+  names the OpenCode 2 one `opencode-v2`. `tdb report` maps the name back
+  with `agents.name_from_harbor()`; do not rename the agent in tdb when
+  Harbor renames an adapter.
+- Harbor's grok-build adapter reinstalls the CLI at every setup regardless of
+  the image, so preinstalling it does not help; it gets `setup_hosts` and
+  the pin as Harbor's `version` kwarg. Closed-book settings Harbor cannot
+  overwrite (`/etc/grok/requirements.toml`, `/etc/opencode/opencode.json`)
+  belong in the image, and a test keeps them equal to the profile. Every
+  profile sets Harbor's shared `disable_web_search` kwarg explicitly.
+  Validate new kwargs with `harbor agent schema <name>`; Harbor rejects
+  unknown kwargs.
+- Harbor passes an agent the key of the model's provider. For a provider it
+  has no mapping for (`Provider.harbor_credential = False`, OpenCode Go)
+  `tdb run` must write `agents[].model_api_key_name`; without it Harbor
+  falls back to the adapter's default key and hands the agent another
+  provider's credential (a test in `tests/test_harbor_agents.py` checks
+  every agent and provider).
 - Separate verifiers do not get `tests/` uploaded, so `tests/Dockerfile` is
   `FROM` the shared image and copies `test.sh` and `rubrics.json` in.
 - A task whose document links to figures has no `docker_image`: its
@@ -111,8 +127,14 @@ src/trialdesignbench/
   `tdb-build.json`. Never add anything from `tests/` to that build context.
 - Harbor reads `reward` from `reward.json` as the headline metric; all values
   must be finite numbers.
-- `tdb run` must never pass `--allow-agent-host` or `--allow-environment-host`,
-  add MCP servers, or allow an agent version different from the pin.
+- `tdb run` must never allow a host outside the host table (no
+  `--allow-agent-host` or `--allow-environment-host`), add MCP servers, or
+  allow an agent version different from the pin. The
+  `agents[].extra_allowed_hosts` it writes repeat the agent-phase list of
+  the task copies and nothing else: an explicit list is the only way to stop
+  Harbor from adding the host of an inference endpoint it resolves from the
+  host environment (`*_BASE_URL`). A test compares Harbor's network plan
+  with the host table.
 - Changing scoring rules requires bumping `SCORING_VERSION`. Changing the judge
   prompt changes `judge_prompt_sha256()`, which is recorded in every grade.
 - Judges follow one naming rule, documented in the `judge.py` docstring and
@@ -131,7 +153,7 @@ src/trialdesignbench/
   `uv sync --dev` and `uv run ...`. `[tool.uv] exclude-newer = "7 days"`.
 - **Python Pinning:** Pin workflows to the Python from `actions/setup-python`
   using `--python ... --no-python-downloads`.
-- **Harbor:** the dev group pins `harbor==0.23.0` (the same version as the
+- **Harbor:** the dev group pins `harbor==0.31.0` (the same version as the
   `harbor` extra) so the plugin in `harbor_agents.py` is type checked and
   tested against the adapters it subclasses; `uv run harbor` and
   `uv run tdb run` work from the dev environment. Do not add it as a core

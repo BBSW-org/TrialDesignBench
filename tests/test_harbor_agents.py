@@ -1,18 +1,20 @@
-"""Tests for `trialdesignbench.harbor_agents`, the Harbor plugin that moves the
-rendered instruction out of exec argv and env into an uploaded file.
+"""Tests for `trialdesignbench.harbor_agents`, the Harbor plugin that keeps the
+rendered instruction off exec argv and env.
 
 They run against the installed Harbor (the dev group pins it) and are skipped
-without it. The fake environment records every exec call and upload, like
+without it, so they double as the contract check to repeat before bumping the
+Harbor pin: every adapter `tdb run` launches must deliver a large instruction
+through a file. The fake environment records every exec call and upload, like
 Harbor's own adapter tests do with `AsyncMock`.
 """
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import importlib
+import json
+import re
 import shlex
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,18 +36,26 @@ API_ENV = {
     "XAI_API_KEY": "sk-test",
     "OPENCODE_API_KEY": "sk-test",
 }
+PROVIDER_MODELS = {
+    "anthropic": "anthropic/claude-haiku-5-5",
+    "openai": "openai/gpt-6-astra",
+    "xai": "xai/grok-4.7",
+    "opencode-go": "opencode-go/grok-4.7",
+}
 MODELS = {
-    "claude-code": "anthropic/claude-haiku-5-5",
-    "codex": "openai/gpt-6-astra",
-    "grok-build": "xai/grok-4.7",
-    "opencode": "opencode-go/grok-4.7",
+    "claude-code": PROVIDER_MODELS["anthropic"],
+    "codex": PROVIDER_MODELS["openai"],
+    "grok-build": PROVIDER_MODELS["xai"],
+    "opencode": PROVIDER_MODELS["opencode-go"],
 }
 LAUNCH_MARKER = {
-    "claude-code": "| claude ",
+    "claude-code": "claude --verbose ",
     "codex": "codex exec ",
     "grok-build": "grok --no-auto-update",
-    "opencode": "opencode --model=",
+    "opencode": " run --standalone ",
 }
+HARBOR_INSTRUCTION_FILE = re.compile(r"/tmp/[a-z0-9-]+-instruction-[0-9a-f]{32}\.txt")
+"""Where Harbor's own file transport uploads the instruction."""
 PROFILES = pytest.mark.parametrize("profile", agents.AGENTS, ids=lambda a: a.name)
 
 
@@ -80,11 +90,12 @@ class ExecResult:
 @dataclass
 class FakeEnvironment:
     """Records what Harbor would run; uploads are read at call time because
-    the plugin deletes its temporary file right after uploading."""
+    the temporary files are deleted right after uploading."""
 
     default_user: str = "agent"
     calls: list[ExecCall] = field(default_factory=list)
     uploads: dict[str, bytes] = field(default_factory=dict)
+    modes: dict[str, int] = field(default_factory=dict)
 
     async def exec(
         self,
@@ -95,28 +106,60 @@ class FakeEnvironment:
         user: str | int | None = None,
     ) -> ExecResult:
         self.calls.append(ExecCall(command, dict(env or {}), user))
-        return ExecResult()
+        # Harbor's Codex adapter asks the container for the agent's uid/gid.
+        stdout = (
+            "\nCODEX_RUNTIME_ID 1001 1001\n" if "CODEX_RUNTIME_ID" in command else ""
+        )
+        return ExecResult(stdout=stdout)
 
     async def upload_file(self, source_path: Path | str, target_path: str) -> None:
         source = Path(source_path)
-        assert source.stat().st_mode & 0o777 == 0o644
         self.uploads[target_path] = source.read_bytes()
+        self.modes[target_path] = source.stat().st_mode & 0o777
 
     def launch(self, marker: str) -> ExecCall:
         hits = [c for c in self.calls if marker in c.command]
         assert len(hits) == 1, [c.command[:80] for c in self.calls]
         return hits[0]
 
+    def instruction_files(self, instruction: str) -> list[str]:
+        """Remote paths that received exactly the instruction."""
+        return [p for p, data in self.uploads.items() if data == instruction.encode()]
 
-def make_agent(profile: agents.AgentProfile, logs_dir: Path, **extra: Any) -> Any:
-    """The plugin class with exactly the kwargs `tdb run` passes."""
+
+def make_agent(
+    profile: agents.AgentProfile,
+    logs_dir: Path,
+    *,
+    model: str | None = None,
+    **extra: Any,
+) -> Any:
+    """The plugin class, configured the way `tdb run` writes it in `job.yaml`."""
     cls = getattr(harbor_agents, profile.harbor_class)
+    model = model or MODELS[profile.name]
+    provider = agents.model_provider(profile, model)
     kwargs = {"version": profile.version, **profile.kwargs, **extra}
-    return cls(logs_dir=logs_dir, model_name=MODELS[profile.name], **kwargs)
+    return cls(
+        logs_dir=logs_dir,
+        model_name=model,
+        model_api_key_name=agents.resolve_auth(
+            profile, "api", provider, API_ENV
+        ).key_name,
+        extra_env=dict(profile.env),
+        **kwargs,
+    )
 
 
 def run(agent: Any, instruction: str, env: FakeEnvironment) -> None:
-    asyncio.run(agent.run(instruction, env, context=None))
+    """Run the agent the way a Harbor trial does under an allowlist."""
+
+    async def trial() -> None:
+        # Harbor applies its own rule for restricted networks before a run;
+        # the profiles' explicit `disable_web_search` leaves it nothing to do.
+        await agent.set_web_tools_disabled(True, env)
+        await agent.run(instruction, env, context=None)
+
+    asyncio.run(trial())
 
 
 @pytest.fixture(autouse=True)
@@ -126,20 +169,15 @@ def api_keys(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @PROFILES
-def test_instruction_leaves_argv_and_env(
+def test_instruction_stays_off_argv_and_env(
     profile: agents.AgentProfile, tmp_path: Path
 ) -> None:
+    """A 300 kB instruction reaches every agent through one uploaded file."""
     instruction = large_instruction()
     assert len(instruction.encode()) > MAX_ARG_STRLEN
     env = FakeEnvironment()
     run(make_agent(profile, tmp_path / "logs"), instruction, env)
 
-    # Uploaded byte for byte where the launch command reads it (Harbor may
-    # upload its own settings files as well).
-    assert env.uploads[REMOTE] == instruction.encode()
-    assert [p for p, data in env.uploads.items() if instruction.encode() in data] == [
-        REMOTE
-    ]
     quoted = shlex.quote(instruction)
     for call in env.calls:
         assert instruction not in call.command and quoted not in call.command
@@ -147,71 +185,102 @@ def test_instruction_leaves_argv_and_env(
         for value in call.env.values():
             assert value != instruction
             assert len(value.encode()) < MAX_ARG_STRLEN // 4
-    launch = env.launch(LAUNCH_MARKER[profile.name])
-    assert REMOTE in launch.command
+    # Uploaded byte for byte, once, where the launch command reads it (Harbor
+    # may upload its own settings files as well).
+    (path,) = env.instruction_files(instruction)
+    assert path in env.launch(LAUNCH_MARKER[profile.name]).command
 
 
-def test_claude_code_reads_the_file_into_the_shell_variable(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["claude-code", "codex", "opencode"])
+def test_harbor_file_transport_passes_through(name: str, tmp_path: Path) -> None:
+    """Harbor's own transport is left alone: the CLI reads its stdin from the
+    file Harbor uploaded, and the plugin uploads nothing."""
     instruction = "Reply with OK.\n"
     env = FakeEnvironment()
-    run(make_agent(agents.get_profile("claude-code"), tmp_path), instruction, env)
-    launch = env.launch("| claude ")
-    # Harbor's own `NAME="${NAME_ENV}"; unset NAME_ENV; printf "%s" "$NAME" |`
-    # stays; the env var is replaced by the shell assignment in front of it.
-    assert not any(k.startswith("HARBOR_CLAUDE_CODE_INSTRUCTION_") for k in launch.env)
-    # Harbor's `_exec` prefixes every command with `set -o pipefail; `.
-    assert launch.command.startswith("set -o pipefail; HARBOR_CLAUDE_CODE_INSTRUCTION_")
-    assert f"=$(cat {REMOTE}; printf x); " in launch.command
-    assert 'printf "%s" "$harbor_claude_code_instruction_' in launch.command
-    assert "--print" in launch.command and "--effort" not in launch.command
-    assert launch.env["ANTHROPIC_API_KEY"] == "sk-test"  # auth env untouched
-
-
-def test_codex_reads_stdin(tmp_path: Path) -> None:
-    env = FakeEnvironment()
-    run(make_agent(agents.get_profile("codex"), tmp_path), "Reply with OK.\n", env)
-    launch = env.launch("codex exec ")
-    assert f"-- - 2>&1 <{REMOTE} | tee " in launch.command
-    assert "/dev/null" not in launch.command
-    assert "--model gpt-6-astra" in launch.command
-    assert "-c web_search=disabled" in launch.command  # closed-book flag intact
-
-
-def test_opencode_reads_stdin(tmp_path: Path) -> None:
-    env = FakeEnvironment()
-    run(make_agent(agents.get_profile("opencode"), tmp_path), "Reply with OK.\n", env)
-    launch = env.launch("opencode --model=")
-    assert f"--dangerously-skip-permissions -- 2>&1 <{REMOTE} | stdbuf" in (
-        launch.command
-    )
-    assert "/dev/null" not in launch.command
+    run(make_agent(agents.get_profile(name), tmp_path), instruction, env)
+    (path,) = env.instruction_files(instruction)
+    assert HARBOR_INSTRUCTION_FILE.fullmatch(path)
+    assert REMOTE not in env.uploads
+    assert f"<{path}" in env.launch(LAUNCH_MARKER[name]).command
 
 
 def test_grok_build_reads_the_prompt_file(tmp_path: Path) -> None:
+    instruction = "Reply with OK.\n"
     env = FakeEnvironment()
-    run(make_agent(agents.get_profile("grok-build"), tmp_path), "Reply with OK.\n", env)
+    run(make_agent(agents.get_profile("grok-build"), tmp_path), instruction, env)
+    assert env.instruction_files(instruction) == [REMOTE]
+    assert env.modes[REMOTE] == 0o644  # root uploads it; the agent user reads it
     launch = env.launch("grok --no-auto-update")
-    assert f"--prompt-file {REMOTE} " in launch.command
     assert "--single" not in launch.command
     # grok's stdin stays /dev/null: the prompt comes from the file.
     assert f"--prompt-file {REMOTE} " in launch.command.split("</dev/null &")[0]
 
 
+def written_opencode_config(env: FakeEnvironment) -> dict[str, Any]:
+    """The `opencode.json` Harbor writes before launching OpenCode."""
+    (call,) = [c for c in env.calls if c.command.endswith("/opencode/opencode.json")]
+    quoted = call.command.split("printf '%s\\n' ", 1)[1].rsplit(" > ", 1)[0]
+    config: dict[str, Any] = json.loads(shlex.split(quoted)[0])
+    return config
+
+
+def test_closed_book_settings_reach_the_cli(tmp_path: Path) -> None:
+    """The profiles' closed-book kwargs become what each CLI understands."""
+    envs = {}
+    for profile in agents.AGENTS:
+        envs[profile.name] = env = FakeEnvironment()
+        run(make_agent(profile, tmp_path / profile.name), "Reply with OK.\n", env)
+
+    def launch(name: str) -> str:
+        return envs[name].launch(LAUNCH_MARKER[name]).command
+
+    assert "--disallowedTools WebSearch,WebFetch " in launch("claude-code")
+    assert "-c web_search=disabled" in launch("codex")
+    grok_config = "\n".join(c.command for c in envs["grok-build"].calls)
+    assert "disable_web_search = true" in grok_config
+    assert "web_fetch = false" in grok_config
+    opencode = agents.get_profile("opencode")
+    config = written_opencode_config(envs["opencode"])
+    # Harbor appends a hard deny per web tool to the profile's own config.
+    assert config["policies"] == [
+        {"action": "tool.use", "resource": f"{tool}:*", "effect": "deny"}
+        for tool in opencode.disabled_tools
+    ]
+    overlay = opencode.kwargs["opencode_config"]
+    assert {k: config[k] for k in overlay} == overlay
+
+
+@pytest.mark.parametrize(
+    ("profile", "provider"),
+    [(a, p) for a in agents.AGENTS for p in a.providers],
+    ids=lambda v: v if isinstance(v, str) else v.name,
+)
+def test_only_the_providers_key_reaches_the_agent(
+    profile: agents.AgentProfile, provider: str, tmp_path: Path
+) -> None:
+    """With every provider's key on the host, the agent gets its model's."""
+    env = FakeEnvironment()
+    agent = make_agent(profile, tmp_path, model=PROVIDER_MODELS[provider])
+    run(agent, "Reply with OK.\n", env)
+    keys = {p.key_env for p in agents.PROVIDERS.values()}
+    passed = {name for call in env.calls for name in call.env} & keys
+    assert passed == {agents.PROVIDERS[provider].key_env}
+
+
 @PROFILES
-def test_effort_and_closed_book_flags_survive(
+def test_effort_reaches_the_launch(
     profile: agents.AgentProfile, tmp_path: Path
 ) -> None:
-    """The rewrite touches only the instruction; other flags are upstream's."""
     level = profile.effort.levels[-1]
     env = FakeEnvironment()
-    agent = make_agent(profile, tmp_path, **{profile.effort.kwarg: level})
+    agent = make_agent(profile, tmp_path, **agents.effort_kwargs(profile, level))
     run(agent, "Reply with OK.\n", env)
     launch = env.launch(LAUNCH_MARKER[profile.name])
     expected = {
         "claude-code": f"--effort {level}",
         "codex": f"model_reasoning_effort={level}",
         "grok-build": f"--reasoning-effort {level}",
-        "opencode": f"--variant {level}",
+        "opencode": "--model=" + shlex.quote(f"{MODELS['opencode']}#{level}") + " ",
     }[profile.name]
     assert expected in launch.command
 
@@ -221,7 +290,7 @@ def test_prompt_template_is_rendered_once(tmp_path: Path) -> None:
     template.write_text("PREFIX {{ instruction }} SUFFIX")
     env = FakeEnvironment()
     agent = make_agent(
-        agents.get_profile("codex"),
+        agents.get_profile("grok-build"),
         tmp_path / "logs",
         prompt_template_path=str(template),
     )
@@ -230,58 +299,54 @@ def test_prompt_template_is_rendered_once(tmp_path: Path) -> None:
 
 
 def test_commands_without_the_instruction_pass_through(tmp_path: Path) -> None:
-    agent = make_agent(agents.get_profile("codex"), tmp_path)
+    agent = make_agent(agents.get_profile("grok-build"), tmp_path)
     agent._tdb_instruction = "Reply with OK.\n"
     env = FakeEnvironment()
-    command, exec_env = asyncio.run(
-        agent._tdb_relocate(env, "mkdir -p /x", {"CODEX_HOME": "/x"})
+    command = asyncio.run(
+        agent._tdb_relocate(env, "mkdir -p /x", {"GROK_LOG_FILE": "/x"})
     )
-    assert (command, exec_env) == ("mkdir -p /x", {"CODEX_HOME": "/x"})
+    assert command == "mkdir -p /x"
     assert not env.uploads
 
 
 @pytest.mark.parametrize(
-    ("name", "command"),
+    ("name", "command", "env"),
     [
-        # Codex without the `</dev/null` the stdin redirect replaces.
-        ("codex", "codex exec -- {q} 2>&1 | tee out"),
-        # OpenCode with the instruction twice.
-        ("opencode", "opencode run -- {q} {q} 2>&1 </dev/null | tee out"),
-        # Claude Code never passes it as an argument; no rule exists.
-        ("claude-code", "claude --print {q}"),
+        # Grok Build with the instruction twice.
+        ("grok-build", "grok --single {q} --single {q} </dev/null", {}),
+        # Grok Build with the instruction where the rule does not expect it.
+        ("grok-build", "grok --prompt {q} </dev/null", {}),
+        # The other adapters have a file transport; no argv rule exists.
+        ("claude-code", "claude --print {q}", {}),
+        ("codex", "codex exec -- {q} 2>&1 </dev/null", {}),
+        ("opencode-v2", "opencode run -- {q} 2>&1 </dev/null", {}),
+        # No rule relocates an environment variable.
+        ("claude-code", 'printf %s "$PROMPT" | claude --print', {"PROMPT": "{i}"}),
     ],
 )
 def test_unknown_launch_shapes_fail_loudly(
-    name: str, command: str, tmp_path: Path
+    name: str, command: str, env: dict[str, str], tmp_path: Path
 ) -> None:
-    agent = make_agent(agents.get_profile(name), tmp_path)
-    agent._tdb_instruction = "Reply with OK.\n"
-    quoted = shlex.quote(agent._tdb_instruction)
+    profile = next(a for a in agents.AGENTS if a.harbor_name == name)
+    agent = make_agent(profile, tmp_path)
+    instruction = agent._tdb_instruction = "Reply with OK.\n"
+    quoted = shlex.quote(instruction)
+    fake = FakeEnvironment()
     with pytest.raises(harbor_agents.InstructionTransportError, match=name):
         asyncio.run(
-            agent._tdb_relocate(FakeEnvironment(), command.format(q=quoted), {})
+            agent._tdb_relocate(
+                fake,
+                command.format(q=quoted),
+                {k: v.format(i=instruction) for k, v in env.items()},
+            )
         )
+    assert not fake.uploads
 
 
-def test_shell_read_file_keeps_every_byte(tmp_path: Path) -> None:
-    """The `$(cat FILE; printf x)` idiom used for env var transports, run in
-    a real bash with the builtin printf, reproduces the file byte for byte."""
-    if subprocess.run(["bash", "-c", "true"], capture_output=True).returncode != 0:
-        pytest.skip("needs bash")
-    content = large_instruction().encode() + b"\n\n"  # several trailing newlines
-    source = tmp_path / "instruction.md"
-    source.write_bytes(content)
-    script = harbor_agents.shell_read_file("V", str(source)) + 'printf "%s" "$V"'
-    result = subprocess.run(["bash", "-c", script], capture_output=True, check=True)
-    assert hashlib.sha256(result.stdout).hexdigest() == (
-        hashlib.sha256(content).hexdigest()
-    )
-    assert len(content) > MAX_ARG_STRLEN
-
-
-def test_plugin_names_follow_the_registry() -> None:
+def test_plugin_classes_follow_the_registry() -> None:
     for profile in agents.AGENTS:
         cls = getattr(harbor_agents, profile.harbor_class)
-        assert cls.name() == profile.name
+        # Harbor records this name in `result.json`; `tdb report` maps it back.
+        assert cls.name() == profile.harbor_name
         assert issubclass(cls, harbor_agents.FileInstructionMixin)
     assert environment.PINS  # the plugin itself never imports the package

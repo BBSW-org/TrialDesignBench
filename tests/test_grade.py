@@ -20,6 +20,7 @@ from trialdesignbench.grade import (
     grade_directory,
     grade_submission,
     scan_trajectory,
+    trajectory_steps,
     write_outputs,
 )
 from trialdesignbench.judge import FakeJudge, JudgeArtifacts, JudgeOutput
@@ -262,6 +263,22 @@ def test_missing_trajectory_is_error(
             },
             "download.file",
         ),
+        # OpenCode 2 has no web fetch tool: the model calls `fetch` in a Code
+        # Mode script, which is the `execute` tool.
+        (
+            {
+                "function_name": "execute",
+                "arguments": {"code": 'return await fetch("https://example.com")'},
+            },
+            "URL in tool arguments",
+        ),
+        (
+            {
+                "function_name": "execute",
+                "arguments": {"code": "return await tools.shell({command: 'curl x'})"},
+            },
+            "network command: curl",
+        ),
     ],
 )
 def test_network_violations(
@@ -299,6 +316,40 @@ def test_clean_trajectory_has_no_violations() -> None:
     assert scan_trajectory(trajectory(calls)) == []
 
 
+def test_subagent_trajectories_are_scanned(
+    make_submission: Callable[..., Path], rubrics: RubricSet
+) -> None:
+    """ATIF 1.x embeds a subagent's run in the parent; its steps count too."""
+    fetch = {
+        "tool_call_id": "w",
+        "function_name": "WebFetch",
+        "arguments": {"url": "example.com"},
+    }
+    grandchild = {**trajectory([fetch]), "trajectory_id": "reviewer"}
+    child = {
+        **trajectory(),
+        "session_id": "explorer",
+        "subagent_trajectories": [grandchild],
+    }
+    clean = {**trajectory(), "subagent_trajectories": [trajectory(), child]}
+    assert [s for s, _ in trajectory_steps(clean)] == [
+        None,
+        "test",
+        "explorer",
+        "explorer/reviewer",
+    ]
+    g = grade(make_submission(traj=clean), rubrics)
+    assert check(g, "network").status == "fail"
+    assert check(g, "network").details["n_steps"] == 8
+    (violation,) = g.network_violations
+    assert violation.subagent == "explorer/reviewer"
+    assert (violation.step_index, violation.tool_name) == (1, "WebFetch")
+    assert g.score == 0.0 and g.rubric_score == 1.0
+
+    grandchild["steps"] = trajectory()["steps"]
+    assert scan_trajectory(clean) == []
+
+
 @pytest.mark.parametrize(
     "content",
     [
@@ -308,6 +359,12 @@ def test_clean_trajectory_has_no_violations() -> None:
         '{"no_steps": true}',
         '{"steps": null}',
         '{"steps": {}}',
+        # A subagent trajectory that cannot be read cannot be cleared either.
+        '{"steps": [], "subagent_trajectories": {}}',
+        '{"steps": [], "subagent_trajectories": [null]}',
+        '{"steps": [], "subagent_trajectories": [{"session_id": "s"}]}',
+        '{"steps": [], "subagent_trajectories": '
+        '[{"steps": [], "subagent_trajectories": 1}]}',
     ],
 )
 def test_malformed_trajectory_is_error(

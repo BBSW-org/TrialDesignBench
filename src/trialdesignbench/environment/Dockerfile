@@ -22,7 +22,7 @@ ARG NODE_VERSION=24.21.0
 ARG CLAUDE_CODE_VERSION=2.1.358
 ARG CODEX_VERSION=0.180.0
 ARG GROK_BUILD_VERSION=1.0.116
-ARG OPENCODE_VERSION=1.19.6
+ARG OPENCODE_VERSION=2.7.0
 ARG PHARMA_SKILLS_REPO=https://github.com/RConsortium/pharma-skills.git
 ARG PHARMA_SKILLS_COMMIT=4bd5632509a343a674d0762266f1cea9a6d382ad
 ARG TDB_VERSION=1.7.3
@@ -62,15 +62,16 @@ RUN set -eux; \
     node --version; npm --version
 
 # --- Agent CLIs, pinned. Harbor skips its own install when the version
-# --- matches, so trials need no npm registry access. grok-build and
-# --- opencode are installed by Harbor during agent setup instead (its
-# --- adapters always reinstall); their closed-book settings are below.
+# --- matches, so trials need no npm registry access. grok-build is installed
+# --- by Harbor during agent setup instead (its adapter always reinstalls).
 RUN npm install -g --no-fund --no-audit \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
         "@openai/codex@${CODEX_VERSION}" \
+        "@opencode/cli@${OPENCODE_VERSION}" \
     && npm cache clean --force \
     && claude --version | grep -F "${CLAUDE_CODE_VERSION}" \
-    && codex --version | grep -F "${CODEX_VERSION}"
+    && codex --version | grep -F "${CODEX_VERSION}" \
+    && opencode --version | grep -F "${OPENCODE_VERSION}"
 
 # --- R packages from a dated Posit Package Manager snapshot ----------------
 COPY r-packages.txt install_r_packages.R /opt/tdb/
@@ -105,27 +106,12 @@ RUN useradd --create-home --uid 1001 --shell /bin/bash agent \
     && chown -R agent:agent /app /logs \
     && chmod -R a+rX /skills /opt/tdb
 
-# --- Closed-book settings for agents Harbor installs during setup ----------
-# grok-build: root-owned policy pins that no user config can override.
+# --- Closed-book settings no agent can override ------------------------------
+# Root-owned system config of each CLI: the layer that outranks the config
+# Harbor writes for a trial, the agent user's own, and the project's.
 COPY grok-requirements.toml /etc/grok/requirements.toml
-# opencode: a model catalog for OPENCODE_MODELS_PATH (the catalog bundled in
-# the binary lags behind new models), and its plugin package pre-seeded in
-# the global config dir so startup makes no npm registry request.
-RUN set -eux; \
-    chmod 644 /etc/grok/requirements.toml; \
-    curl -fsSL -o /opt/tdb/opencode-models.json https://models.opencode.ai/api.json; \
-    python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d["anthropic"]["models"] and d["openai"]["models"]' \
-        /opt/tdb/opencode-models.json; \
-    chmod 644 /opt/tdb/opencode-models.json
-USER agent
-RUN set -eux; \
-    export HOME=/home/agent; \
-    npm install --prefix "${HOME}/.config/opencode" --no-fund --no-audit \
-        "@opencode-ai/plugin@${OPENCODE_VERSION}"; \
-    npm cache clean --force; \
-    test "$(node -p "require('${HOME}/.config/opencode/node_modules/@opencode-ai/plugin/package.json').version")" \
-        = "${OPENCODE_VERSION}"
-USER root
+COPY opencode-managed.json /etc/opencode/opencode.json
+RUN chmod 644 /etc/grok/requirements.toml /etc/opencode/opencode.json
 
 WORKDIR /app
 

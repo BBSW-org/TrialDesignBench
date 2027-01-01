@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import json
 import os
 import sys
 import tomllib
+import warnings
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from tests.conftest import FIXTURE_TASK_ID
+from tests.conftest import FIXTURE_TASK_ID, requires_docker
 from trialdesignbench import agents, environment
 from trialdesignbench.build import BuildOptions, build_tasks
 from trialdesignbench.judge import JUDGE_BACKENDS, JudgeBackend
@@ -60,6 +63,13 @@ def load_job(p) -> dict:  # type: ignore[no-untyped-def]
     )
 
 
+@pytest.fixture
+def host_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The API keys in the process environment, where Harbor reads them."""
+    for name, value in API_ENV.items():
+        monkeypatch.setenv(name, value)
+
+
 def task_policy(p) -> tuple[list[str], list[str]]:  # type: ignore[no-untyped-def]
     """(agent-phase hosts, setup baseline hosts) of the first benchmark task."""
     task = next(
@@ -91,7 +101,7 @@ def test_dry_run_job_yaml(tasks_dir: Path, tmp_path: Path, model: str) -> None:
     job = load_job(p)
     assert p.job_yaml == (tmp_path / "jobs" / "j1" / "job.yaml").resolve()
     assert job["job_name"] == "j1"
-    assert job["n_attempts"] == 3
+    assert job["schema_version"] == 2 and job["n_samples"] == 3
     assert job["n_concurrent_trials"] == 2
     assert job["environment"] == {"type": "docker"}
     (agent,) = job["agents"]
@@ -102,15 +112,16 @@ def test_dry_run_job_yaml(tasks_dir: Path, tmp_path: Path, model: str) -> None:
     assert agent["model_name"] == model
     kwargs = agent["kwargs"]
     assert kwargs["version"] == environment.PINS.claude_code_version
-    assert kwargs["disallowed_tools"] == "WebSearch,WebFetch"
+    assert kwargs["disable_web_search"] is True
     assert kwargs["config"] == {"permissions": {"deny": ["WebSearch", "WebFetch"]}}
     assert agent["env"]["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
     assert agent["env"]["DISABLE_TELEMETRY"] == "1"
     assert "mcp_servers" not in agent
-    assert (
-        "extra_allowed_hosts" not in agent
-        and "extra_allowed_hosts" not in job["environment"]
-    )
+    # Harbor keeps its hands off an allowlist the run lists itself: the agent
+    # entry repeats the list of the task copies and adds nothing to it.
+    assert agent["extra_allowed_hosts"] == task_policy(p)[0] == ["api.anthropic.com"]
+    assert "extra_allowed_hosts" not in job["environment"]
+    assert "model_api_key_name" not in agent and "base_url" not in agent
     assert (
         "--allow-agent-host" not in p.command
         and "--allow-environment-host" not in p.command
@@ -161,7 +172,7 @@ def test_codex_web_search_disabled(tasks_dir: Path, tmp_path: Path) -> None:
     agent = load_job(p)["agents"][0]
     assert agent["kwargs"] == {
         "version": environment.PINS.codex_version,
-        "web_search": "disabled",
+        "disable_web_search": True,
     }
 
 
@@ -185,7 +196,7 @@ def test_grok_build_two_phase_policy(tasks_dir: Path, tmp_path: Path) -> None:
     assert set(network.environment_allowed_hosts) == set(setup)
     assert network.disabled_tools == {"grok-build": ("web_search", "web_fetch")}
     assert p.manifest.agents[0].setup_hosts
-    assert any("unverified" in w for w in p.warnings)
+    assert not any("unverified" in w for w in p.warnings)
     assert "sk-test" not in p.job_yaml.read_text()
 
 
@@ -210,23 +221,31 @@ def test_opencode_providers(
     p = plan(tasks_dir, tmp_path, [AgentRequest("opencode", model)])
     agent = load_job(p)["agents"][0]
     assert agent["model_name"] == p.manifest.agents[0].model == model
-    config = agent["kwargs"]["opencode_config"]
-    assert config["permission"] == {"webfetch": "deny", "websearch": "deny"}
-    assert "*" not in config["permission"]  # a wildcard could re-allow them
-    assert json.loads(agent["env"]["OPENCODE_PERMISSION"]) == config["permission"]
-    assert agent["env"]["OPENCODE_DISABLE_MODELS_FETCH"] == "1"
-    assert agent["env"]["OPENCODE_MODELS_PATH"] == environment.OPENCODE_MODELS_PATH
-    # Keys Harbor maps itself stay out of agents[].env; the others travel as
-    # templates Harbor resolves at launch, so no value is ever stored.
+    assert agent["kwargs"] == {
+        "version": environment.PINS.opencode_version,
+        "disable_web_search": True,
+        "opencode_config": {
+            "permissions": [
+                {"action": "websearch", "resource": "*", "effect": "deny"},
+                {"action": "webfetch", "resource": "*", "effect": "deny"},
+            ]
+        },
+    }
+    assert agent["env"] == {
+        "OPENCODE_DISABLE_MODELS_FETCH": "1",
+        "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+    }
+    # Harbor passes the key of a provider it maps itself. For the others tdb
+    # names the variable, so Harbor does not fall back to another provider's.
     provider = agents.PROVIDERS[model.partition("/")[0]]
-    if provider.harbor_credential:
-        assert key not in agent["env"]
-    else:
-        assert agent["env"][key] == f"${{{key}}}"
+    assert agent.get("model_api_key_name") == (
+        None if provider.harbor_credential else key
+    )
     assert "sk-test" not in p.job_yaml.read_text()
-    agent_hosts, setup = task_policy(p)
-    assert agent_hosts == [host]
-    assert "registry.npmjs.org" in setup and host in setup
+    # The CLI is in the image: setup reaches nothing the agent phase cannot.
+    assert task_policy(p) == ([host], [host])
+    assert agent["extra_allowed_hosts"] == [host]
+    assert not p.manifest.agents[0].setup_hosts
     with pytest.raises(RunError, match=key):
         plan(
             tasks_dir,
@@ -442,7 +461,7 @@ def test_opencode_go_judge_run(go_tasks_dir: Path, tmp_path: Path) -> None:
     p = plan(go_tasks_dir, tmp_path, req)
     assert p.manifest.network_policy.verifier_allowed_hosts == ("opencode.ai",)
     agent = load_job(p)["agents"][0]
-    assert agent["env"]["OPENCODE_API_KEY"] == "${OPENCODE_API_KEY}"
+    assert agent["model_api_key_name"] == "OPENCODE_API_KEY"
     assert "sk-test" not in p.job_yaml.read_text()
     with pytest.raises(RunError, match="OPENCODE_API_KEY"):
         plan(
@@ -505,7 +524,7 @@ def test_pinned_version_for_setup_installed_agent(
     tasks_dir: Path, tmp_path: Path
 ) -> None:
     with pytest.raises(RunError, match="tdb pins"):
-        plan(tasks_dir, tmp_path, [AgentRequest("opencode", "anthropic/x", "0.0.1")])
+        plan(tasks_dir, tmp_path, [AgentRequest("grok-build", "xai/x", "0.0.1")])
 
 
 def test_canary_is_first_task(tasks_dir: Path, tmp_path: Path) -> None:
@@ -575,7 +594,7 @@ def test_plugin_copy_imports_standalone(
     spec.loader.exec_module(module)
     for profile in agents.AGENTS:
         cls = getattr(module, profile.harbor_class)
-        assert cls.name() == profile.name
+        assert cls.name() == profile.harbor_name
 
 
 def test_regrade_command(tmp_path: Path) -> None:
@@ -588,9 +607,16 @@ def test_job_yaml_parses_with_harbor_jobconfig(tasks_dir: Path, tmp_path: Path) 
     harbor_config = pytest.importorskip(
         "harbor.models.job.config", reason="harbor not installed"
     )
-    p = plan(tasks_dir, tmp_path, [AgentRequest("claude-code", "anthropic/x")])
-    config = harbor_config.JobConfig.model_validate(load_job(p))
-    assert config.agents[0].kwargs["disallowed_tools"] == "WebSearch,WebFetch"
+    p = plan(
+        tasks_dir, tmp_path, [AgentRequest("claude-code", "anthropic/x")], n_attempts=3
+    )
+    # Harbor warns about keys of an earlier schema instead of rejecting them.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        config = harbor_config.JobConfig.model_validate(load_job(p))
+    assert config.n_samples == 3
+    assert config.agents[0].kwargs["disable_web_search"] is True
+    assert config.agents[0].extra_allowed_hosts == ["api.anthropic.com"]
 
 
 @pytest.mark.parametrize(
@@ -604,11 +630,13 @@ def test_agent_kwargs_pass_harbor_preflight(
     profile: agents.AgentProfile,
     level: str | None,
     monkeypatch: pytest.MonkeyPatch,
+    host_keys: None,
 ) -> None:
     """Harbor rejects unknown or invalid kwargs before any trial starts.
 
     Run with every effort level so `Effort.levels` never drifts from the
-    Literal in Harbor's agent options.
+    Literal in Harbor's agent options. The preflight also checks that the
+    key of the model's provider is set.
     """
     harbor_config = pytest.importorskip(
         "harbor.models.job.config", reason="harbor not installed"
@@ -624,7 +652,67 @@ def test_agent_kwargs_pass_harbor_preflight(
     agent_class = factory.AgentFactory.get_agent_class_from_config(config.agents[0])
     assert agent_class.__module__ == "tdb_harbor_agents"
     assert agent_class.__name__ == profile.harbor_class
-    assert agent_class.name() == profile.name
+    assert agent_class.name() == profile.harbor_name
     factory.AgentFactory.run_preflight(config.agents[0])
     if level is not None:
         assert config.agents[0].kwargs[profile.effort.kwarg] == level
+
+
+@requires_docker
+@pytest.mark.parametrize(
+    ("profile", "provider"),
+    [(a, p) for a in agents.AGENTS for p in a.providers],
+    ids=lambda x: x if isinstance(x, str) else x.name,
+)
+def test_harbor_allows_only_the_host_table(
+    tasks_dir: Path,
+    tmp_path: Path,
+    profile: agents.AgentProfile,
+    provider: str,
+    monkeypatch: pytest.MonkeyPatch,
+    host_keys: None,
+) -> None:
+    """Harbor's network plan for a run is tdb's, whatever the host exports.
+
+    Harbor adds the host of the inference endpoint it resolves for an agent
+    to the agent phase, and it resolves endpoints from `*_BASE_URL` variables
+    on the host too. The `extra_allowed_hosts` that `tdb run` writes switch
+    that off; without them the stray host below would be allowed. Harbor
+    builds the trial (no container starts) only where Docker can enforce an
+    allowlist.
+    """
+    harbor_job = pytest.importorskip(
+        "harbor.models.job.config", reason="harbor not installed"
+    )
+    harbor_trial = importlib.import_module("harbor.models.trial.config")
+    trial_module = importlib.import_module("harbor.trial.trial")
+    for name in ("ANTHROPIC", "OPENAI", "XAI"):
+        monkeypatch.setenv(f"{name}_BASE_URL", "https://proxy.example/v1")
+    p = plan(tasks_dir, tmp_path, [AgentRequest(profile.name, f"{provider}/x")])
+    monkeypatch.syspath_prepend(p.env["PYTHONPATH"])
+    monkeypatch.delitem(sys.modules, "tdb_harbor_agents", raising=False)
+    job = harbor_job.JobConfig.model_validate(load_job(p))
+    (task,) = load_job(p)["tasks"]
+    hosts = agents.api_hosts(profile, "api", provider)
+
+    def agent_phase(agent_config: Any) -> list[str]:
+        trial_config = harbor_trial.TrialConfig(
+            task=harbor_trial.TaskConfig(path=Path(task["path"])),
+            trials_dir=tmp_path / "trials",
+            agent=agent_config,
+            environment=job.environment,
+            verifier=job.verifier,
+        )
+        try:
+            trial = asyncio.run(trial_module.Trial.create(trial_config))
+        except ValueError as exc:
+            if "is not supported by" in str(exc):
+                pytest.skip(f"Docker here cannot enforce an allowlist: {exc}")
+            raise
+        network = trial._network_plan(None)
+        assert network.agent_phase.network_mode.value == "allowlist"
+        return list(network.agent_phase.allowed_hosts)
+
+    assert agent_phase(job.agents[0]) == list(hosts)
+    unpinned = job.agents[0].model_copy(update={"extra_allowed_hosts": []})
+    assert agent_phase(unpinned) == [*hosts, "proxy.example"]

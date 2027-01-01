@@ -15,9 +15,78 @@
 
 - `tdb dataset check` and `tdb build` now fail when a linked figure is missing.
   Pass `tdb build --allow-missing-figures` to build anyway (#177).
+- `opencode` now runs OpenCode 2 (2.7.0, the `@opencode/cli` package; was
+  OpenCode 1.19.6) through Harbor's `opencode-v2` adapter, and OpenCode 1.x
+  is no longer supported. Rebuild the image and the tasks (`tdb env build`,
+  `tdb build`); `tdb run` refuses an image built for the earlier pin
+  (#171, #180).
+
+    - The agent is still `opencode` for `tdb run --agent`, `tdb-run.json`,
+      and `tdb report`. A trial's `result.json` records Harbor's name for
+      the adapter, `opencode-v2`; reports map it back, so trials of earlier
+      jobs stay on the same rows.
+    - `--effort` selects a variant of the model
+      (`<provider>/<model>#<level>`, Harbor kwarg `reasoning_effort`, was
+      `variant`). A level the model does not define now fails the run
+      (`Variant unavailable`) where OpenCode 1.x silently ignored it.
+    - The CLI is preinstalled in the image. Harbor installs nothing at
+      setup, so the setup allowlist no longer opens GitHub, `nodejs.org`,
+      and the npm registry for OpenCode.
+    - Web tools are denied with OpenCode 2 `permissions`, which remove them
+      from the model's tool list, and `policies`, which block a call whatever
+      allows it. Both are in the config Harbor writes for a trial and in a
+      root-owned `/etc/opencode/opencode.json` in the image, which user,
+      project, and Console workspace config cannot override. OpenCode 2 has
+      no `webfetch` tool: the denies cover `fetch` in its Code Mode scripts.
+    - OpenCode uses the model catalog bundled with the pinned CLI. The image
+      no longer downloads a catalog when it is built, which makes the image
+      reproducible from its pins; a model newer than the CLI needs a newer
+      pin.
+    - With an `opencode-go/` model, OpenCode 2 loads the configuration of the
+      key's Console workspace at startup. Keep that workspace free of
+      instructions, skills, and MCP servers for benchmark runs.
+
+### Improvements
+
+- The grader's closed-book scan covers subagent trajectories that Harbor
+  embeds in the trajectory (`subagent_trajectories`, which Harbor 0.31.0
+  writes for Codex subagents), to any depth. A violation in one names it in
+  the new `network_violations[].subagent` field of `grade.json`, and an
+  embedded trajectory that cannot be read is a grading `error` (#180).
 
 ### Maintenance
 
+- Bump the pinned Harbor to 0.31.0 (was 0.23.0), the version with the
+  `opencode-v2` adapter fixes this package needs (#180).
+
+    - `job.yaml` follows Harbor's `JobConfig` schema version 2 (`n_samples`
+      instead of the deprecated `n_attempts`; `tdb run --n-attempts` is
+      unchanged).
+    - Harbor now adds the host of an inference endpoint it resolves for an
+      agent to the agent-phase allowlist, including one named by a
+      `*_BASE_URL` variable in the shell that runs `tdb run`. `tdb run`
+      switches that off by repeating the agent-phase list of the task copies
+      as `agents[].extra_allowed_hosts`, so the allowlist stays exactly the
+      documented host table and an agent pointed elsewhere still fails at
+      the egress block.
+    - Harbor now falls back to the default key of its OpenCode adapter,
+      `OPENAI_API_KEY`, for a provider it cannot map. `tdb run` names the
+      key variable of `opencode-go/` models in `agents[].model_api_key_name`,
+      so the agent receives `OPENCODE_API_KEY` and no key of another
+      provider.
+    - Harbor's adapters for Claude Code, Codex CLI, and OpenCode deliver the
+      instruction through an uploaded file themselves. The plugin classes
+      for these agents now only guard that; the class for Grok Build still
+      rewrites `grok --single '<instruction>'` to `grok --prompt-file`.
+    - Every agent gets Harbor's shared `disable_web_search` kwarg, which
+      replaces `disallowed_tools` for Claude Code and `web_search` for Codex
+      with the same effect on the CLI.
+    - Harbor's egress control now answers DNS for allowlisted hostnames
+      only, which closes the DNS channel documented as a residual in
+      the Closed book article.
+    - The API host lists of Codex, Grok Build, and OpenCode (every provider)
+      are verified by the network canary and a smoke run, so `tdb run` no
+      longer warns about them.
 - The OpenCode Go judge calls the gateway at its documented base URL,
   `https://opencode.ai/inference/go/openai/v1` (was
   `https://opencode.ai/zen/go/v1`, which OpenCode no longer documents). The

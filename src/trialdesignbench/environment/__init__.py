@@ -30,7 +30,7 @@ class ImagePins:
     claude_code_version: str = "2.1.358"
     codex_version: str = "0.180.0"
     grok_build_version: str = "1.0.116"
-    opencode_version: str = "1.19.6"
+    opencode_version: str = "2.7.0"
     pharma_skills_repo: str = "https://github.com/RConsortium/pharma-skills.git"
     pharma_skills_commit: str = "4bd5632509a343a674d0762266f1cea9a6d382ad"
 
@@ -63,12 +63,8 @@ CONTEXT_FILES = (
     "install_skills.sh",
     "check_env.sh",
     "grok-requirements.toml",
+    "opencode-managed.json",
 )
-
-
-OPENCODE_MODELS_PATH = "/opt/tdb/opencode-models.json"
-"""OpenCode model catalog downloaded at image build time. The catalog bundled
-in the OpenCode binary lags behind new models, and trials cannot fetch it."""
 
 
 def default_image() -> str:

@@ -68,34 +68,34 @@ recorded.
 
 ## How the instruction reaches the agent
 
-Harbor's adapters for all four supported agents hand the rendered
-`instruction.md` to the CLI inside a single `docker compose exec` call:
-Claude Code as an environment variable, Codex CLI, Grok Build, and OpenCode
-as a quoted argument of the `bash -c` command. Linux caps one argument or
-environment string at 128 KiB (`MAX_ARG_STRLEN`), on the host and again
-inside the container, so an instruction carrying a protocol or SAP of a few
-hundred kilobytes kills the trial before the agent starts
-(`OSError: [Errno 7] Argument list too long: 'docker'`). Harbor 0.23.0 and
-0.24.0 share this limitation.
+An adapter that hands the rendered `instruction.md` to its CLI as an
+argument or an environment variable does so inside a single
+`docker compose exec` call. Linux caps one argument or environment string at
+128 KiB (`MAX_ARG_STRLEN`), on the host and again inside the container, so
+an instruction carrying a protocol or SAP of a few hundred kilobytes kills
+the trial before the agent starts
+(`OSError: [Errno 7] Argument list too long: 'docker'`).
 
-`tdb run` therefore launches every agent through Harbor's `import_path`
-rather than its agent `name`. The classes live in
-`trialdesignbench.harbor_agents`, a Harbor plugin: subclasses of Harbor's
-adapters that upload the instruction into the container
-(`/installed-agent/tdb-instruction.md`, via `docker compose cp`) and make the
-CLI read it from there, byte for byte:
+Harbor 0.31.0 uploads the instruction to a file and redirects the CLI's
+stdin from it for Claude Code, Codex CLI, and OpenCode. Its Grok Build
+adapter still passes a quoted argument. `tdb run` launches every agent
+through Harbor's `import_path` rather than its agent `name`. The classes
+live in `trialdesignbench.harbor_agents`, a Harbor plugin: subclasses of
+Harbor's adapters that check every command an adapter runs for the
+instruction, so each agent receives it through a file, byte for byte:
 
 | Agent | Harbor's transport | With the plugin |
 | --- | --- | --- |
-| `claude-code` | env var piped into `claude --print` | the env var becomes a shell variable read from the file, piped the same way |
-| `codex` | `codex exec -- '<instruction>'` | `codex exec -- - <FILE` (prompt from stdin) |
-| `grok-build` | `grok --single '<instruction>'` | `grok --prompt-file FILE` |
-| `opencode` | `opencode run -- '<instruction>'` | `opencode run -- <FILE` (prompt from stdin) |
+| `claude-code` | `claude --print </tmp/claude-code-instruction-<id>.txt` | unchanged |
+| `codex` | `codex exec -- - </tmp/codex-instruction-<id>.txt` | unchanged |
+| `grok-build` | `grok --single '<instruction>'` | `grok --prompt-file /installed-agent/tdb-instruction.md`, uploaded with `docker compose cp` |
+| `opencode` | `opencode2 run </tmp/opencode-v2-instruction-<id>.txt` | unchanged |
 
 Everything else is inherited from Harbor's adapter: credentials, settings,
 skills, sessions, cleanup, and trajectories, and `name()` still answers
-`claude-code`, `codex`, `grok-build`, or `opencode`, which is what
-`result.json` and `tdb report` show. `job.yaml` has `import_path =
+`claude-code`, `codex`, `grok-build`, or `opencode-v2` (Harbor's name for
+its OpenCode 2 adapter), which is what `result.json` records; `tdb report`
+shows the last one as `opencode`. `job.yaml` has `import_path =
 "tdb_harbor_agents:<Class>"` and no `name` (Harbor would prefer a valid
 `name` and skip the plugin); each trial's `result.json` records the same
 `config.agent.import_path`.
@@ -106,9 +106,9 @@ directory first on `PYTHONPATH`, prints the command with that prefix so it
 can be replayed by hand, and records the copy's digest in `tdb-run.json`
 (`harbor_plugin`) next to each agent's `import_path`. The copy makes the job
 runnable whether or not Harbor shares a Python environment with tdb. A
-launch command the plugin does not recognize (a future Harbor adapter)
-fails the trial with `InstructionTransportError` instead of silently using
-the old transport; a command that no longer carries the instruction passes
+command that carries the instruction in a way the plugin has no rule for (a
+future Harbor adapter) fails the trial with `InstructionTransportError`
+instead of running into the limit; a command that does not carry it passes
 through unchanged.
 
 !!! note "Grok Build excerpts long requests on its own"
@@ -130,7 +130,12 @@ fills them in the task copies:
   API hosts of the agents and auth mode.
 - `[environment] allowed_hosts`, the baseline during agent setup: the same
   hosts plus the install hosts of agents that Harbor installs at setup
-  (grok-build, opencode). For preinstalled agents both lists are equal.
+  (grok-build). For preinstalled agents both lists are equal.
+
+`job.yaml` repeats the agent-phase list as `agents[].extra_allowed_hosts`.
+That adds no host; it stops Harbor from adding the host of an inference
+endpoint it resolves by itself, for example from a `*_BASE_URL` variable in
+the shell that runs `tdb run` (see [Agents](agents.md#network)).
 
 The per-agent hosts are listed in [Agents](agents.md#network) and the policy
 itself in [Environment](environment.md#network-policy-closed-book).

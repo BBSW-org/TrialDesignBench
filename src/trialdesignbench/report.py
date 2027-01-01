@@ -157,7 +157,10 @@ def load_job(job_dir: Path) -> tuple[list[_Trial], set[str], list[str]]:
         if not isinstance(result, dict):
             continue
         task_id = _task_id(str(result.get("task_name", trial_dir.name)))
-        agent = (result.get("agent_info") or {}).get("name") or "unknown"
+        # Harbor records the name of its adapter; reports use the agent's.
+        agent = agents.name_from_harbor(
+            (result.get("agent_info") or {}).get("name") or "unknown"
+        )
         agent_cfg = (result.get("config") or {}).get("agent") or {}
         model = agent_cfg.get("model_name") or (
             ((result.get("agent_info") or {}).get("model_info") or {}).get("name")
