@@ -99,12 +99,12 @@ def test_effort_kwargs(profile: agents.AgentProfile) -> None:
 
 
 def test_effort_levels_match_harbor_and_the_clis() -> None:
-    """Levels verified against Harbor 0.23.0 schemas and the pinned CLIs.
+    """Levels verified against Harbor 0.31.0 schemas and the pinned CLIs.
 
     `claude --effort` lists low..max and drops anything else with
     a warning; the OpenAI API enumerates none..max for `reasoning.effort`;
-    grok 1.0.40 documents none..max as canonical levels; OpenCode variants
-    are the catalog's `reasoning_options` effort values.
+    grok 1.0.40 documents none..max as canonical levels; OpenCode levels are
+    the model's variants in the catalog bundled with the CLI.
     """
     levels = {a.name: a.effort.levels for a in agents.AGENTS}
     assert levels["claude-code"] == ("low", "medium", "high", "xhigh", "max")
@@ -115,8 +115,12 @@ def test_effort_levels_match_harbor_and_the_clis() -> None:
         "claude-code": "reasoning_effort",
         "codex": "reasoning_effort",
         "grok-build": "reasoning_effort",
-        "opencode": "variant",
+        "opencode": "reasoning_effort",
     }
+    # Jobs written for OpenCode 1.x carry the level under another kwarg.
+    assert agents.effort_from_kwargs("opencode", {"variant": "high"}) == "high"
+    assert agents.effort_from_kwargs("opencode", {"reasoning_effort": "low"}) == "low"
+    assert agents.effort_from_kwargs("codex", {"variant": "high"}) is None
     with pytest.raises(agents.AgentError, match="low, medium, high, xhigh, max"):
         agents.effort_kwargs(agents.get_profile("claude-code"), "minimal")
 
@@ -142,15 +146,15 @@ def test_opencode_go_provider() -> None:
     assert agents.api_hosts(profile, "api", "opencode-go") == ("opencode.ai",)
     with pytest.raises(agents.AgentError, match="OPENCODE_API_KEY"):
         agents.resolve_auth(profile, "api", "opencode-go", {})
-    # Harbor cannot map this key, so it travels as a template Harbor resolves.
+    # Harbor cannot map this key, so tdb names the variable to it.
     assert agents.resolve_auth(
         profile, "api", "opencode-go", {"OPENCODE_API_KEY": "sk-test"}
-    ) == {"OPENCODE_API_KEY": "${OPENCODE_API_KEY}"}
+    ) == agents.AgentAuth(key_name="OPENCODE_API_KEY")
     assert (
         agents.resolve_auth(
             profile, "api", "anthropic", {"ANTHROPIC_API_KEY": "sk-test"}
         )
-        == {}
+        == agents.AgentAuth()
     )
     with pytest.raises(agents.AgentError, match="cannot use 'opencode-go'"):
         agents.model_provider(agents.get_profile("codex"), "opencode-go/m")
@@ -166,6 +170,46 @@ def test_grok_policy_file_matches_profile() -> None:
     assert kwargs["grok_config"]["features"]["web_fetch"] is False
 
 
+def test_opencode_policy_file_matches_profile() -> None:
+    """The image's root-owned OpenCode config denies what the profile denies."""
+    policy = json.loads(
+        (ROOT / "src/trialdesignbench/environment/opencode-managed.json").read_text()
+    )
+    opencode = agents.get_profile("opencode")
+    assert policy["permissions"] == opencode.kwargs["opencode_config"]["permissions"]
+    assert [p["action"] for p in policy["permissions"]] == list(opencode.disabled_tools)
+    # The hard denies Harbor writes for `disable_web_search`, which no layer
+    # below the system config can lift.
+    assert opencode.kwargs["disable_web_search"] is True
+    assert policy["policies"] == [
+        {"action": "tool.use", "resource": f"{tool}:*", "effect": "deny"}
+        for tool in opencode.disabled_tools
+    ]
+
+
+@PROFILES
+def test_every_agent_sets_harbors_web_switch(profile: agents.AgentProfile) -> None:
+    """Harbor's shared option is explicit, so its own rule changes nothing."""
+    assert profile.kwargs["disable_web_search"] is True
+    assert profile.disabled_tools
+
+
+def test_harbor_names() -> None:
+    """Reports map the adapter name Harbor records back to the agent's."""
+    names = {a.name: a.harbor_name for a in agents.AGENTS}
+    assert names == {
+        "claude-code": "claude-code",
+        "codex": "codex",
+        "grok-build": "grok-build",
+        "opencode": "opencode-v2",
+    }
+    assert len(set(names.values())) == len(names)
+    assert agents.name_from_harbor("opencode-v2") == "opencode"
+    # Harbor's OpenCode 1.x adapter, which earlier versions launched.
+    assert agents.name_from_harbor("opencode") == "opencode"
+    assert agents.name_from_harbor("oracle") == "oracle"
+
+
 def test_codex_subscription_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,9 +219,9 @@ def test_codex_subscription_file(
         agents.resolve_auth(codex, "subscription", "openai", {})
     (tmp_path / ".codex").mkdir()
     (tmp_path / ".codex" / "auth.json").write_text("{}")
-    assert agents.resolve_auth(codex, "subscription", "openai", {}) == {
-        "CODEX_FORCE_AUTH_JSON": "1"
-    }
+    assert agents.resolve_auth(codex, "subscription", "openai", {}) == agents.AgentAuth(
+        env={"CODEX_FORCE_AUTH_JSON": "1"}
+    )
 
 
 def test_docs_list_every_agent() -> None:

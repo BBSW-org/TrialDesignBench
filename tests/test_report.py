@@ -116,10 +116,20 @@ def test_effort_separates_leaderboard_rows(
     """Trials at different effort levels never merge into one row."""
     t = _trial(job, "b__1", FIXTURE_TASK_ID, kwargs={"reasoning_effort": "max"})
     _write_grade(make_submission, rubrics_path, t / "verifier", "s4", "pass")
+    # Harbor's adapter for OpenCode 2 is `opencode-v2`; jobs written before
+    # it recorded `opencode` and carried the level as `variant`.
     t = _trial(
-        job, "c__1", FIXTURE_TASK_ID, agent="opencode", kwargs={"variant": "high"}
+        job,
+        "c__1",
+        FIXTURE_TASK_ID,
+        agent="opencode-v2",
+        kwargs={"reasoning_effort": "high"},
     )
     _write_grade(make_submission, rubrics_path, t / "verifier", "s5", "pass")
+    t = _trial(
+        job, "d__1", FIXTURE_TASK_ID, agent="opencode", kwargs={"variant": "high"}
+    )
+    _write_grade(make_submission, rubrics_path, t / "verifier", "s6", "pass")
     report = build_report([job])
     assert [(a.agent, a.model, a.effort) for a in report.agents] == [
         ("claude-code", "anthropic/m", None),  # the fixture's default-effort trials

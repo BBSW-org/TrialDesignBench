@@ -29,7 +29,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -385,56 +385,93 @@ def _is_shell_tool(name: str) -> bool:
     return any(hint in lowered for hint in _SHELL_TOOL_HINTS)
 
 
-def scan_trajectory(trajectory: Mapping[str, Any]) -> list[NetworkViolation]:
-    """Find web tool use, URLs in tool arguments, and network shell commands."""
-    violations: list[NetworkViolation] = []
+def trajectory_steps(
+    trajectory: Mapping[str, Any], subagent: str | None = None
+) -> Iterator[tuple[str | None, list[Any]]]:
+    """`(subagent, steps)` of a trajectory and of every one embedded in it.
+
+    ATIF 1.x records a subagent's run as a whole trajectory under the
+    parent's `subagent_trajectories`, to any depth. `subagent` is `None` for
+    the agent's own trajectory and the `/`-joined ids of the embedded ones
+    leading to the others. A part that cannot be read (no `steps` list, or
+    `subagent_trajectories` holding anything but trajectories) is a
+    `TypeError`: closed-book compliance cannot be verified past it.
+    """
+    where = "trajectory" if subagent is None else f"subagent trajectory {subagent}"
     steps = trajectory.get("steps")
     if not isinstance(steps, list):
-        raise TypeError("trajectory has no `steps` list")
-    for index, step in enumerate(steps):
-        if not isinstance(step, dict):
-            continue
-        for call in step.get("tool_calls") or []:
-            if not isinstance(call, dict):
-                continue
-            tool = str(call.get("function_name") or call.get("name") or "")
-            args = call.get("arguments")
-            texts = _strings(args)
+        raise TypeError(f"{where} has no `steps` list")
+    yield subagent, steps
+    children = trajectory.get("subagent_trajectories")
+    if children is None:
+        return
+    if not isinstance(children, list):
+        raise TypeError(f"`subagent_trajectories` of the {where} is not a list")
+    for position, child in enumerate(children):
+        if not isinstance(child, dict):
+            raise TypeError(
+                f"`subagent_trajectories[{position}]` of the {where} is not an object"
+            )
+        ident = str(child.get("trajectory_id") or child.get("session_id") or position)
+        yield from trajectory_steps(
+            child, ident if subagent is None else f"{subagent}/{ident}"
+        )
 
-            def add(
-                reason: str,
-                excerpt: str,
-                *,
-                _tool: str = tool,
-                _index: int = index,
-                _step_id: int | str | None = step.get("step_id"),
-            ) -> None:
-                violations.append(
-                    NetworkViolation(
-                        step_index=_index,
-                        step_id=_step_id,
-                        tool_name=_tool,
-                        reason=reason,
-                        excerpt=excerpt[:300],
+
+def scan_trajectory(trajectory: Mapping[str, Any]) -> list[NetworkViolation]:
+    """Find web tool use, URLs in tool arguments, and network shell commands.
+
+    Covers the agent's own steps and those of every embedded subagent
+    trajectory (`trajectory_steps`).
+    """
+    violations: list[NetworkViolation] = []
+    for subagent, steps in trajectory_steps(trajectory):
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                continue
+            for call in step.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                tool = str(call.get("function_name") or call.get("name") or "")
+                args = call.get("arguments")
+                texts = _strings(args)
+
+                def add(
+                    reason: str,
+                    excerpt: str,
+                    *,
+                    _subagent: str | None = subagent,
+                    _tool: str = tool,
+                    _index: int = index,
+                    _step_id: int | str | None = step.get("step_id"),
+                ) -> None:
+                    violations.append(
+                        NetworkViolation(
+                            subagent=_subagent,
+                            step_index=_index,
+                            step_id=_step_id,
+                            tool_name=_tool,
+                            reason=reason,
+                            excerpt=excerpt[:300],
+                        )
                     )
-                )
 
-            if tool.lower() in WEB_TOOL_NAMES:
-                add("web tool call", json.dumps(args, ensure_ascii=False)[:300])
-                continue
-            urls = [m.group(0) for t in texts for m in _URL.finditer(t)]
-            if urls:
-                add("URL in tool arguments", ", ".join(sorted(set(urls)))[:300])
-            if _is_shell_tool(tool):
-                for text in texts:
-                    for label, pattern in NETWORK_COMMAND_PATTERNS:
-                        match = pattern.search(text)
-                        if match:
-                            start = max(0, match.start() - 60)
-                            add(
-                                f"network command: {label}",
-                                text[start : match.end() + 120],
-                            )
+                if tool.lower() in WEB_TOOL_NAMES:
+                    add("web tool call", json.dumps(args, ensure_ascii=False)[:300])
+                    continue
+                urls = [m.group(0) for t in texts for m in _URL.finditer(t)]
+                if urls:
+                    add("URL in tool arguments", ", ".join(sorted(set(urls)))[:300])
+                if _is_shell_tool(tool):
+                    for text in texts:
+                        for label, pattern in NETWORK_COMMAND_PATTERNS:
+                            match = pattern.search(text)
+                            if match:
+                                start = max(0, match.start() - 60)
+                                add(
+                                    f"network command: {label}",
+                                    text[start : match.end() + 120],
+                                )
     return violations
 
 
@@ -460,6 +497,7 @@ def check_trajectory(
         if not isinstance(trajectory, dict):
             raise TypeError("trajectory must be a JSON object")
         violations = scan_trajectory(trajectory)
+        n_steps = sum(len(steps) for _, steps in trajectory_steps(trajectory))
     except (OSError, UnicodeDecodeError, ValueError, TypeError) as exc:
         return (
             _check(name, "error", f"cannot scan trajectory: {exc}"),
@@ -467,7 +505,6 @@ def check_trajectory(
             sha256_file(path) if path.is_file() else None,
         )
     digest = sha256_file(path)
-    n_steps = len(trajectory.get("steps") or [])
     if violations:
         return (
             _check(

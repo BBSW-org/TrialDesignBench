@@ -18,7 +18,7 @@ refuses any other agent.
 | `claude-code` | [Claude Code](https://code.claude.com/docs) | 2.1.358 | in the image | `anthropic` | `api`, `subscription` |
 | `codex` | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) | 0.180.0 | in the image | `openai` | `api`, `subscription` |
 | `grok-build` | [Grok Build](https://docs.x.ai/build/overview) | 1.0.116 | by Harbor at setup | `xai` | `api` |
-| `opencode` | [OpenCode](https://opencode.ai/docs/) | 1.19.6 | by Harbor at setup | `anthropic`, `openai`, `xai`, `opencode-go` | `api` |
+| `opencode` | [OpenCode](https://opencode.ai/docs/) | 2.7.0 | in the image | `anthropic`, `openai`, `xai`, `opencode-go` | `api` |
 
 - `--model` is always `<provider>/<model>`, for example
   `anthropic/claude-opus-5-5`, `openai/gpt-6-astra`, `xai/grok-4.7`, or
@@ -32,12 +32,16 @@ refuses any other agent.
   its install step. *By Harbor at setup*: Harbor's adapter reinstalls the CLI
   at every trial setup no matter what the image contains, so a few install
   hosts are reachable during setup only (see [Network](#network)).
+- `opencode` is OpenCode 2 (the `@opencode/cli` package). Harbor keeps its
+  adapter for OpenCode 1.x under the name `opencode` and calls the one for
+  OpenCode 2 `opencode-v2`, which is the name a trial's `result.json`
+  records; `tdb run --agent`, `tdb-run.json`, and `tdb report` say
+  `opencode`.
 - `tdb run` launches each agent through a class in
   `trialdesignbench.harbor_agents` (Harbor `import_path`
   `tdb_harbor_agents:ClaudeCode`, `Codex`, `GrokBuild`, `OpenCode`): Harbor's
-  own adapter with the instruction delivered through an uploaded file
-  instead of an exec argument, which Linux caps at 128 KiB. See
-  [Run](run.md#how-the-instruction-reaches-the-agent).
+  own adapter with the instruction kept off exec arguments, which Linux
+  caps at 128 KiB. See [Run](run.md#how-the-instruction-reaches-the-agent).
 
 Run one agent, or a matrix by repeating the pair:
 
@@ -71,9 +75,9 @@ same model at two levels never shares a leaderboard row.
 | `claude-code` | `reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max` | `claude --effort <level>` |
 | `codex` | `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | `codex -c model_reasoning_effort=<level>` |
 | `grok-build` | `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | `grok --reasoning-effort <level>` |
-| `opencode` | `variant` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | `opencode --variant <level>` |
+| `opencode` | `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | `opencode run --model <provider>/<model>#<level>` |
 
-The levels are those Harbor 0.23.0 accepts for the kwarg (`harbor agent
+The levels are those Harbor 0.31.0 accepts for the kwarg (`harbor agent
 schema <name>`), confirmed against the pinned CLIs. Each model supports a
 subset, which the provider documents and which changes with new models;
 `tdb run` cannot check that on the host. What happens with a level the model
@@ -89,12 +93,13 @@ lacks differs by agent:
 - `grok-build`: a model accepts only the levels its menu advertises
   (`grok-4.7`: `low`, `medium`, `high`, `xhigh`); reasoning cannot be turned
   off on `grok-4.x`.
-- `opencode`: variant names are the model's `reasoning_options` effort values
-  in the catalog the image ships at `/opt/tdb/opencode-models.json` (for
-  example `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5`:
-  `low` to `max`; `gpt-6-astra`: `none`, `low`, `medium`, `high`, `xhigh`;
-  `grok-4.7`: `low` to `xhigh`). OpenCode silently ignores a variant the model
-  does not define, so check the catalog before a large run.
+- `opencode`: a level is a *variant* of the model in the catalog bundled with
+  the pinned CLI, selected as `<provider>/<model>#<level>`. Models differ in
+  the variants they define (for example `opencode-go/grok-4.7` and
+  `xai/grok-4.7`: `low` to `xhigh`; `opencode-go/kimi-k3`: `low`, `high`,
+  `max`). OpenCode fails the run at its first step with `Variant unavailable`
+  for a level the model lacks, so the trial errors (scored 0 and listed by
+  `tdb report`); try the level on one task before a large run.
 
 Without `--effort` (or with `--effort default`) no kwarg is set and each
 harness applies its own default. Claude Code uses the
@@ -172,11 +177,19 @@ With `claude-code`, or `opencode` with an `anthropic/` model, the same
 `ANTHROPIC_API_KEY` serves the agent and the default judge (see
 [Judge](judge.md#authentication)).
 
-Harbor's adapters pass most keys to the agent themselves. Harbor has no
-credential mapping for `opencode-go`, so `tdb run` adds
-`OPENCODE_API_KEY = "${OPENCODE_API_KEY}"` to the agent's `env` in
-`job.yaml`; Harbor resolves the template from the host environment at
-launch, so the value is still never written.
+Harbor's adapters pass the key of the model's provider to the agent and no
+other. Harbor has no credential mapping for `opencode-go` and would fall
+back to the default key of its OpenCode adapter, `OPENAI_API_KEY`, so
+`tdb run` names the variable for that provider in `job.yaml`
+(`agents[].model_api_key_name: OPENCODE_API_KEY`). Harbor reads the value
+from the host environment at launch, so it is still never written.
+
+With `OPENCODE_API_KEY` set, OpenCode 2 also loads the configuration of the
+key's [Console](https://opencode.ai/console) workspace from `opencode.ai` at
+startup. That configuration can add instructions, skills, and MCP servers,
+so keep the workspace of a benchmark key free of them; it cannot lift the
+web tool denies, which the image holds in a layer that outranks it (see
+[Closed-book settings](#closed-book-settings)).
 
 Some OpenCode Go models, for example `muse-spark-1.3-contributor`, train on
 request data, and the gateway refuses them with HTTP 400 unless the
@@ -233,10 +246,18 @@ recorded in `tdb-run.json` (`agents[].kwargs`, `env_keys`, and
 
 | Agent | Web tools disabled | How |
 | --- | --- | --- |
-| `claude-code` | `WebSearch`, `WebFetch` | `disallowed_tools` plus a native settings file with `permissions.deny`; `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` |
+| `claude-code` | `WebSearch`, `WebFetch` | `--disallowedTools WebSearch,WebFetch` plus a native settings file with `permissions.deny`; `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` |
 | `codex` | `web_search` | `web_search=disabled` |
 | `grok-build` | `web_search`, `web_fetch` | `disable_web_search=true` and `[features] web_fetch = false` in the generated config, both also pinned in the image's `/etc/grok/requirements.toml`, which user config cannot override |
-| `opencode` | `webfetch`, `websearch` | `permission` denies in `opencode_config` and `OPENCODE_PERMISSION`; auto-update, sharing, LSP, formatters, and snapshots off; model catalog read from the image (`OPENCODE_MODELS_PATH`) instead of fetched |
+| `opencode` | `websearch`, `webfetch` | `permissions` denies, which remove the tools from the model's list, and `policies` denies on `tool.use`, which block a call whatever allows it; both are in the config Harbor writes for the trial and in the image's `/etc/opencode/opencode.json`, the system config that no user, project, or Console workspace config can override. `OPENCODE_DISABLE_MODELS_FETCH` (the catalog bundled with the CLI is used) and `OPENCODE_DISABLE_CLAUDE_CODE` (no Claude Code prompts or skills are read) |
+
+Every agent gets Harbor's shared `disable_web_search` kwarg, which Harbor
+turns into the first setting of each row; the rest is what only that CLI
+understands. Harbor would apply the same kwarg by itself to any agent under
+an allowlist, and `tdb run` sets it explicitly so the result does not depend
+on that rule. OpenCode 2 has no web fetch tool: the model fetches a URL with
+`fetch` inside a Code Mode script (the `execute` tool), and the `webfetch`
+denies cover exactly that.
 
 No MCP servers are ever added. Provider-side web tools never touch the
 container network, which is why disabling them in the harness matters; the
@@ -258,22 +279,26 @@ Every task has two allowlists (see [Environment](environment.md#network-policy-c
 | --- | --- | --- | --- | --- |
 | `claude-code` | `api` | `api.anthropic.com` | nothing | verified by canary and a smoke run |
 | `claude-code` | `subscription` | `api.anthropic.com` | nothing | unverified: add any OAuth refresh host a smoke run shows |
-| `codex` | `api` | `api.openai.com` | nothing | verified by table only |
+| `codex` | `api` | `api.openai.com` | nothing | verified by canary and a smoke run |
 | `codex` | `subscription` | `chatgpt.com`, `auth.openai.com` | nothing | unverified |
-| `grok-build` | `api` | `api.x.ai` | `archive.ubuntu.com`, `security.ubuntu.com`, `ports.ubuntu.com`, `x.ai` | canary and Harbor install-only run pass; needs a smoke run |
-| `opencode` | `api` | the provider's API host | `raw.githubusercontent.com`, `github.com`, `nodejs.org`, `registry.npmjs.org` | canary, Harbor install-only run, and a smoke run with an `opencode-go/` model pass; other providers need a smoke run |
+| `grok-build` | `api` | `api.x.ai` | `archive.ubuntu.com`, `security.ubuntu.com`, `ports.ubuntu.com`, `x.ai` | verified by canary and a smoke run |
+| `opencode` | `api` | the provider's API host | nothing | verified by canary and a smoke run with a model of each provider |
 
 Entries not verified by a smoke run make `tdb run` print a warning. Confirm
 them with `tdb env check --canary --agent <name> [--provider <provider>]` and
-a smoke run before relying on them. For grok-build and opencode, the canary
-(both phases) and a Harbor `--install-only` run (the real install under the
-setup allowlist, amd64) pass; for opencode, a smoke run with an
-`opencode-go/` model also completed a task and its grading with only
-`opencode.ai` allowed. A run with a real API key for the other providers
-would confirm that the CLIs need no other host during `agent.run()`.
-grok-build's setup reaches
-the Ubuntu mirrors because Harbor's adapter always runs `apt-get install
-ca-certificates`.
+a smoke run before relying on them. The verified rows were last confirmed
+with Harbor 0.31.0 and the pinned CLIs: one task and the canary per agent
+and provider, run and graded under these allowlists. grok-build's setup
+reaches the Ubuntu mirrors because Harbor's adapter always runs `apt-get
+install ca-certificates`.
+
+The agent-phase list is exactly this table, whatever the host exports.
+Harbor adds the host of any inference endpoint it resolves for an agent,
+including one named by a `*_BASE_URL` variable in the environment of
+`tdb run`, unless the run lists hosts itself. `tdb run` therefore repeats
+the list of the task copies as `agents[].extra_allowed_hosts` in `job.yaml`,
+which adds nothing and switches that off: an agent pointed at another
+endpoint fails at the egress block instead of quietly reaching it.
 
 ## Refused agents
 
@@ -300,17 +325,19 @@ Everything lives in `src/trialdesignbench/agents.py`:
    to disable them, and that it writes an ATIF trajectory. Run the
    [probe](closed-book.md#probing-an-agent) to learn which of its web tools
    run on the provider's servers; those are the ones that need a switch.
-   Check how the adapter passes the instruction to the CLI and how the CLI
-   can read a prompt from a file or stdin; add a subclass to
-   `trialdesignbench.harbor_agents` with the matching rewrite rule, named in
-   the profile's `harbor_class` (tests check both).
+   Check how the adapter passes the instruction to the CLI; add a subclass
+   to `trialdesignbench.harbor_agents`, named in the profile's
+   `harbor_class`, with a rewrite rule if the adapter still passes it as an
+   argument (tests check both).
 2. Add a pin to `ImagePins` and a matching `ARG` and label to the Dockerfile
    (a test enforces this), plus any closed-book settings the image must carry.
 3. Add an `AgentProfile` to `AGENTS`: providers, pin, `preinstalled` or
    `setup_hosts`, an `Effort` (the Harbor kwarg that carries the reasoning
    effort and the levels it accepts, from `harbor agent schema <name>` and
-   the CLI's help), closed-book `kwargs` and `env`, `disabled_tools`, and an
-   optional `Subscription`. Add a new provider to `PROVIDERS` if needed.
+   the CLI's help), Harbor's name for the adapter (`harbor_name`),
+   closed-book `kwargs` (Harbor's `disable_web_search` first) and `env`,
+   `disabled_tools`, and an optional `Subscription`. Add a new provider to
+   `PROVIDERS` if needed.
 4. Add the agent to the tables on this page (a test checks the supported,
    reasoning effort, and refused lists), and make sure the grader's
    `WEB_TOOL_NAMES` covers its disabled tools (also tested).

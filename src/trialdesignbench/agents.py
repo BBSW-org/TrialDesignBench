@@ -16,7 +16,11 @@ agent. Each `AgentProfile` in `AGENTS` records everything `tdb run` needs:
   the reasoning effort level and the levels it accepts;
 - the class in `trialdesignbench.harbor_agents` that `tdb run` launches
   through Harbor's `import_path` (`harbor_class`): Harbor's adapter for the
-  agent with the file-based instruction transport, see that module.
+  agent with the instruction kept off exec argv and env, see that module;
+- the name Harbor gives that adapter (`harbor_name`), which is what a trial's
+  `result.json` records. It usually equals the agent's name here; OpenCode is
+  `opencode` in TrialDesignBench and `opencode-v2` in Harbor, which keeps
+  its adapter for OpenCode 1.x under `opencode`.
 
 Harbor agents that are not in `AGENTS` are refused; `REFUSED_AGENTS` explains
 why for the notable ones. To add an agent, check its Harbor adapter (for
@@ -28,7 +32,6 @@ run before marking them verified.
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -40,7 +43,7 @@ from trialdesignbench.providers import PROVIDERS, split_model
 
 AuthMode = Literal["api", "subscription"]
 
-HOST_TABLE_VERSION = "2"
+HOST_TABLE_VERSION = "3"
 
 HARBOR_PLUGIN_MODULE = "tdb_harbor_agents"
 """Module name under which `tdb run` exposes `trialdesignbench/harbor_agents.py`
@@ -93,12 +96,15 @@ class Effort:
     """Harbor kwarg carrying the level (see `harbor agent schema <name>`)."""
     levels: tuple[str, ...]
     """Levels the kwarg accepts, lowest to highest. Harbor validates these
-    for `reasoning_effort` kwargs; for free-string kwargs the check here is
-    the only one before the trial runs."""
+    where its adapter enumerates them; for free-string kwargs the check here
+    is the only one before the trial runs."""
     how: str
     """What Harbor turns the kwarg into."""
     note: str = ""
     """Default behavior and what happens with a level the model lacks."""
+    legacy_kwargs: tuple[str, ...] = ()
+    """Kwargs that carried the level in jobs earlier versions wrote; `tdb
+    report` still reads them."""
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,8 @@ class AgentProfile:
     """How to run one Harbor agent closed book."""
 
     name: str
+    """The agent's name in TrialDesignBench: `tdb run --agent`, manifests,
+    and reports."""
     title: str
     providers: tuple[str, ...]
     version_pin: str
@@ -116,13 +124,21 @@ class AgentProfile:
     """How `--effort` reaches the agent."""
     harbor_class: str
     """Class in `trialdesignbench.harbor_agents` launched through Harbor's
-    `import_path`: Harbor's adapter for `name` with the file-based
-    instruction transport."""
+    `import_path`: Harbor's adapter for the agent with the instruction kept
+    off exec argv and env."""
+    harbor_name: str
+    """Harbor's name for that adapter, which a trial's `result.json` records
+    (`agent_info.name`); `tdb report` maps it back to `name`."""
     setup_hosts: tuple[str, ...] = ()
     """Hosts Harbor's install step needs; reachable during agent setup only."""
     kwargs: Mapping[str, Any] = field(default_factory=dict)
+    """Closed-book kwargs for Harbor's adapter. Every profile sets Harbor's
+    shared `disable_web_search` and adds what only its CLI understands."""
     env: Mapping[str, str] = field(default_factory=dict)
+    """Closed-book variables for the CLI (`agents[].env`)."""
     disabled_tools: tuple[str, ...] = ()
+    """The CLI's names for the web tools those settings turn off; the
+    grader's trajectory scan flags each of them."""
     subscription: Subscription | None = None
     verified: bool = False
     """True when the API and setup hosts were confirmed by the canary and a
@@ -139,16 +155,8 @@ class AgentProfile:
         return f"{environment.LABEL_PREFIX}.{self.name}-version"
 
 
-_CLAUDE_CODE_DENIED = ["WebSearch", "WebFetch"]
-_OPENCODE_DENIED = {"webfetch": "deny", "websearch": "deny"}
-# Hosts for Harbor's nvm + npm install of Node-based CLIs (nvm clones
-# github.com when git is present).
-_NVM_NPM_HOSTS = (
-    "raw.githubusercontent.com",
-    "github.com",
-    "nodejs.org",
-    "registry.npmjs.org",
-)
+_CLAUDE_CODE_DENIED = ("WebSearch", "WebFetch")
+_OPENCODE_DENIED = ("websearch", "webfetch")
 # Ubuntu apt mirrors of the image (ports.ubuntu.com serves arm64).
 _APT_HOSTS = ("archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com")
 
@@ -169,16 +177,17 @@ AGENTS: tuple[AgentProfile, ...] = (
             "is ignored with a warning, so it is refused here.",
         ),
         harbor_class="ClaudeCode",
+        harbor_name="claude-code",
         kwargs={
-            "disallowed_tools": ",".join(_CLAUDE_CODE_DENIED),
-            "config": {"permissions": {"deny": _CLAUDE_CODE_DENIED}},
+            "disable_web_search": True,
+            "config": {"permissions": {"deny": list(_CLAUDE_CODE_DENIED)}},
         },
         env={
             "DISABLE_TELEMETRY": "1",
             "DISABLE_ERROR_REPORTING": "1",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         },
-        disabled_tools=tuple(_CLAUDE_CODE_DENIED),
+        disabled_tools=_CLAUDE_CODE_DENIED,
         subscription=Subscription(
             hosts=("api.anthropic.com",),
             env={"CLAUDE_FORCE_OAUTH": "1"},
@@ -205,7 +214,8 @@ AGENTS: tuple[AgentProfile, ...] = (
             "and the trial.",
         ),
         harbor_class="Codex",
-        kwargs={"web_search": "disabled"},
+        harbor_name="codex",
+        kwargs={"disable_web_search": True},
         disabled_tools=("web_search",),
         subscription=Subscription(
             hosts=("chatgpt.com", "auth.openai.com"),
@@ -237,57 +247,50 @@ AGENTS: tuple[AgentProfile, ...] = (
             "low, medium, high, xhigh); reasoning cannot be disabled.",
         ),
         harbor_class="GrokBuild",
+        harbor_name="grok-build",
         # The image also pins these in /etc/grok/requirements.toml.
         kwargs={
             "disable_web_search": True,
             "grok_config": {"features": {"web_fetch": False}},
         },
         disabled_tools=("web_search", "web_fetch"),
-        note="setup hosts and both phases pass the canary and a Harbor "
-        "install-only run; confirm the agent phase with a smoke run",
+        verified=True,
     ),
     AgentProfile(
         name="opencode",
         title="OpenCode",
         providers=("anthropic", "openai", "xai", "opencode-go"),
         version_pin="opencode_version",
-        preinstalled=False,
-        # Harbor's install runs nvm and `npm i -g opencode-ai` on every setup.
-        setup_hosts=_NVM_NPM_HOSTS,
+        preinstalled=True,
         effort=Effort(
-            kwarg="variant",
+            kwarg="reasoning_effort",
             levels=EFFORT_LEVELS,
-            how="`opencode --variant <level>`",
+            how="`opencode run --model <provider>/<model>#<level>`",
             note="unset, OpenCode sends no effort and the provider default "
-            "applies. Variant names are the model's `reasoning_options` "
-            "effort values in the catalog shipped in the image "
-            f"(`{environment.OPENCODE_MODELS_PATH}`); OpenCode silently "
-            "ignores a variant the model does not define, so check the "
-            "catalog for the model first.",
+            "applies. A level is a variant of the model in the catalog bundled "
+            "with the pinned CLI, and models differ in the variants they "
+            "define; OpenCode fails the run at its first step (`Variant "
+            "unavailable`) for a level the model lacks.",
+            legacy_kwargs=("variant",),
         ),
         harbor_class="OpenCode",
+        harbor_name="opencode-v2",
+        # The image also pins the denies in /etc/opencode/opencode.json.
         kwargs={
+            "disable_web_search": True,
             "opencode_config": {
-                "autoupdate": False,
-                "share": "disabled",
-                "lsp": False,
-                "formatter": False,
-                "snapshot": False,
-                "permission": dict(_OPENCODE_DENIED),
+                "permissions": [
+                    {"action": tool, "resource": "*", "effect": "deny"}
+                    for tool in _OPENCODE_DENIED
+                ],
             },
         },
         env={
-            "OPENCODE_PERMISSION": json.dumps(_OPENCODE_DENIED),
             "OPENCODE_DISABLE_MODELS_FETCH": "1",
-            "OPENCODE_MODELS_PATH": environment.OPENCODE_MODELS_PATH,
-            "OPENCODE_DISABLE_AUTOUPDATE": "1",
-            "OPENCODE_DISABLE_LSP_DOWNLOAD": "1",
             "OPENCODE_DISABLE_CLAUDE_CODE": "1",
         },
-        disabled_tools=tuple(_OPENCODE_DENIED),
-        note="setup hosts and both phases pass the canary and a Harbor "
-        "install-only run, and a smoke run with an opencode-go model passes; "
-        "confirm the agent phase of the other providers with a smoke run",
+        disabled_tools=_OPENCODE_DENIED,
+        verified=True,
     ),
 )
 
@@ -312,6 +315,7 @@ REFUSED_AGENTS: Mapping[str, str] = {
 }
 
 _BY_NAME: Mapping[str, AgentProfile] = {a.name: a for a in AGENTS}
+_BY_HARBOR_NAME: Mapping[str, AgentProfile] = {a.harbor_name: a for a in AGENTS}
 
 
 def supported_names() -> tuple[str, ...]:
@@ -329,6 +333,17 @@ def get_profile(name: str) -> AgentProfile:
             f"Supported agents: {supported}"
         )
     raise AgentError(f"agent {name!r} is not supported. Supported agents: {supported}")
+
+
+def name_from_harbor(harbor_name: str) -> str:
+    """The agent's name here for the adapter name in a trial's `result.json`.
+
+    Names of no current adapter are returned unchanged: jobs of agents that
+    are not in `AGENTS`, and of adapters an earlier version launched (Harbor's
+    `opencode`, the OpenCode 1.x adapter, which was and is `opencode` here).
+    """
+    profile = _BY_HARBOR_NAME.get(harbor_name)
+    return profile.name if profile is not None else harbor_name
 
 
 def import_path(profile: AgentProfile) -> str:
@@ -381,8 +396,8 @@ def effort_kwargs(profile: AgentProfile, level: str | None) -> dict[str, str]:
 
     `None` or `DEFAULT_EFFORT` leave the harness default in place and return
     no kwargs. Any other level must be one the agent accepts; this check runs
-    before launch because Claude Code and OpenCode silently ignore a level
-    they do not know.
+    before launch because Claude Code silently ignores a level it does not
+    know.
     """
     if level is None or level == DEFAULT_EFFORT:
         return {}
@@ -403,8 +418,22 @@ def effort_from_kwargs(agent: str, kwargs: Mapping[str, Any]) -> str | None:
     profile = _BY_NAME.get(agent)
     if profile is None:
         return None
-    value = kwargs.get(profile.effort.kwarg)
-    return None if value is None else str(value)
+    for kwarg in (profile.effort.kwarg, *profile.effort.legacy_kwargs):
+        if kwargs.get(kwarg) is not None:
+            return str(kwargs[kwarg])
+    return None
+
+
+@dataclass(frozen=True)
+class AgentAuth:
+    """How a run's host credential reaches the agent: names, never values."""
+
+    env: Mapping[str, str] = field(default_factory=dict)
+    """Entries for `agents[].env` that select the credential in Harbor's
+    adapter (subscription modes)."""
+    key_name: str | None = None
+    """Host variable for `agents[].model_api_key_name`; `None` leaves the
+    choice to Harbor's mapping for the provider."""
 
 
 def resolve_auth(
@@ -412,14 +441,14 @@ def resolve_auth(
     auth: AuthMode,
     provider: str,
     env: Mapping[str, str],
-) -> dict[str, str]:
-    """Check the host credentials and return the agent env entries for them.
+) -> AgentAuth:
+    """Check the host credentials and say how Harbor passes them on.
 
     Harbor's adapters read API keys and tokens from the host environment
     themselves; only the names are checked here, and values are never
-    copied into `job.yaml`. A provider Harbor cannot map
-    (`Provider.harbor_credential`) gets its key as a `${NAME}` template that
-    Harbor resolves at launch.
+    copied into `job.yaml`. For a provider Harbor cannot map
+    (`Provider.harbor_credential`) the key variable is named to Harbor,
+    which then passes that variable and no other.
     """
     if auth == "api":
         spec = PROVIDERS[provider]
@@ -428,9 +457,7 @@ def resolve_auth(
                 f"--auth api for {profile.name} with {provider} models requires "
                 f"{spec.key_env} in the environment"
             )
-        if spec.harbor_credential:
-            return {}
-        return {spec.key_env: f"${{{spec.key_env}}}"}
+        return AgentAuth(key_name=None if spec.harbor_credential else spec.key_env)
     sub = profile.subscription
     if sub is None:
         raise AgentError(
@@ -451,4 +478,4 @@ def resolve_auth(
                 f"--auth subscription for {profile.name} requires a credential "
                 f"file at {path} ({sub.how}){alt}"
             )
-    return dict(sub.env)
+    return AgentAuth(env=dict(sub.env))

@@ -18,9 +18,9 @@ subdirectory of a job without a `result.json` when a job is resumed.
 
 Agents are launched through Harbor's `import_path`, not its agent `name`:
 `job.yaml` names a class in `tdb_harbor_agents`, a copy of
-`trialdesignbench/harbor_agents.py` (Harbor's adapters with a file-based
-instruction transport, see that module), and `harbor` runs with the copy's
-directory on `PYTHONPATH`. The copy keeps the job runnable from any Harbor
+`trialdesignbench/harbor_agents.py` (Harbor's adapters with the instruction
+kept off exec argv and env, see that module), and `harbor` runs with the
+copy's directory on `PYTHONPATH`. The copy keeps the job runnable from any Harbor
 install, and its digest is recorded in the manifest.
 """
 
@@ -61,6 +61,10 @@ from trialdesignbench.schema import AgentSpec, HarborPlugin, NetworkPolicy, RunM
 
 PLUGIN_DIR = "harbor-plugin"
 """Subdirectory of the task copies holding the Harbor plugin module."""
+
+JOB_SCHEMA_VERSION = 2
+"""Harbor `JobConfig` schema the generated `job.yaml` follows (`n_samples`
+replaced `n_attempts` in version 2)."""
 
 
 class RunError(RuntimeError):
@@ -123,7 +127,7 @@ def agent_config(
         profile = agents.get_profile(request.agent)
         provider = agents.model_provider(profile, request.model)
         hosts = agents.api_hosts(profile, auth, provider)
-        auth_env = agents.resolve_auth(profile, auth, provider, env)
+        credential = agents.resolve_auth(profile, auth, provider, env)
         effort_kwargs = agents.effort_kwargs(profile, request.effort)
     except AgentError as exc:
         raise RunError(str(exc)) from exc
@@ -145,7 +149,7 @@ def agent_config(
         **copy.deepcopy(dict(profile.kwargs)),
         **effort_kwargs,
     }
-    agent_env = {**profile.env, **auth_env}
+    agent_env = {**profile.env, **credential.env}
     # `import_path`, never `name`: Harbor resolves a valid `name` first and
     # would launch its own adapter instead of the plugin class.
     config: dict[str, Any] = {
@@ -155,6 +159,8 @@ def agent_config(
         "env": agent_env,
         "skills": list(skills),
     }
+    if credential.key_name is not None:
+        config["model_api_key_name"] = credential.key_name
     spec = AgentSpec(
         agent=request.agent,
         model=request.model,
@@ -417,10 +423,17 @@ def plan_run(
             ),
         )
 
+    # Harbor adds the host of whatever inference endpoint it resolves for an
+    # agent to the agent phase, including one a `*_BASE_URL` variable on the
+    # host names, unless the run lists hosts itself. Repeating the list of
+    # the task copies keeps the allowlist exactly the host table's.
+    for agent_cfg in configs:
+        agent_cfg["extra_allowed_hosts"] = list(agent_hosts)
     config: dict[str, Any] = {
+        "schema_version": JOB_SCHEMA_VERSION,
         "job_name": name,
         "jobs_dir": str(jobs_dir),
-        "n_attempts": n_attempts,
+        "n_samples": n_attempts,
         "n_concurrent_trials": n_concurrent,
         "environment": {"type": "docker"},
         "agents": configs,

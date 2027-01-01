@@ -22,8 +22,8 @@ digests and git commits).
 - The environment image pins R, the CRAN snapshot date, Node, `uv`, the agent
   CLIs, and the skills commit (see [Environment](environment.md)); the
   grader inside the image is installed with dependencies exported from
-  `uv.lock`. Agents that Harbor installs during setup (grok-build, opencode)
-  get the pinned version as Harbor's agent `version`, and the image records
+  `uv.lock`. An agent that Harbor installs during setup (grok-build) gets
+  the pinned version as Harbor's agent `version`, and the image records
   every agent pin as a label that `tdb run` checks.
 - Scoring rules carry `scoring_version`; changing weights or aggregation
   requires a new version.

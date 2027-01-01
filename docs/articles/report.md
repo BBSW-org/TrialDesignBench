@@ -23,8 +23,11 @@ uv run tdb report \
 
 Trials are grouped by agent × model × effort × task. The effort level is
 read from each trial's recorded agent kwargs (`reasoning_effort`, or
-`variant` for `opencode`); trials that ran at the harness default, and all
-standalone directories, are labelled `default`.
+`variant` in jobs run with OpenCode 1.x); trials that ran at the harness
+default, and all standalone directories, are labelled `default`. The agent
+is the name given to `tdb run --agent`: Harbor records its OpenCode 2 adapter
+as `opencode-v2`, which reports show as `opencode`, on the same rows as
+trials of OpenCode 1.x from earlier jobs.
 
 - Per task: mean, min, and max score over attempts, and "all attempts pass"
   (every attempt scores at least `--threshold`, a pass^k style metric).

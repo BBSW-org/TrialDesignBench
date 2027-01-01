@@ -220,6 +220,12 @@ class CheckResult(_Model):
 
 class NetworkViolation(_Model):
     schema_version: str = SCHEMA_VERSION
+    subagent: str | None = Field(
+        default=None,
+        description="Subagent trajectory holding the step, as the ids of the "
+        "embedded trajectories leading to it joined with `/`. None for a "
+        "step of the agent's own trajectory.",
+    )
     step_index: int
     step_id: int | str | None = None
     tool_name: str
@@ -325,8 +331,8 @@ class AgentSpec(_Model):
     import_path: str | None = Field(
         default=None,
         description="Harbor `import_path` of the launched class "
-        "(`trialdesignbench.harbor_agents`, the adapter for `agent` with the "
-        "file-based instruction transport). None in manifests written before "
+        "(`trialdesignbench.harbor_agents`, Harbor's adapter for `agent` with "
+        "the instruction kept off exec argv and env). None in manifests written before "
         "tdb launched agents through the plugin.",
     )
 
