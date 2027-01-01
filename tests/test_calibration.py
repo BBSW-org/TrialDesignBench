@@ -131,14 +131,14 @@ def test_pilot_penalties_do_not_mirror_a_requirement(
 def test_article_describes_the_pilot_as_it_is(answers: list[CalibrationAnswer]) -> None:
     article = (REPO / "docs" / "articles" / "calibration.md").read_text()
     text = " ".join(article.split())
-    assert f"with {len(answers)} answers and {n_labels(answers)} labelled" in text
+    assert f"with {len(answers)} answers and {n_labels(answers)} labeled" in text
     for name, n in Counter(a.id.split("/")[0] for a in answers).items():
         assert re.search(rf"\| `{name}` \| \w+ \| {n} \|", article), name
-    # The article calls the labels drafts for as long as an answer lacks two
-    # reviewers, and must stop doing so once they are all signed.
+    # The article marks labels as drafts while any answer lacks two reviewers,
+    # and removes that notice once all answers are confirmed.
     assert REVIEWERS_REQUIRED == 2
     drafts = [a.id for a in answers if not a.reviewed]
-    assert ("The pilot's labels are drafts" in text) == bool(drafts)
+    assert ("Pilot labels are drafts" in text) == bool(drafts)
 
 
 @requires_rscript
@@ -361,7 +361,7 @@ def test_outputs(tmp_path: Path, answers: list[CalibrationAnswer]) -> None:
     assert report == run.report
     md = (out / "calibration.md").read_text()
     assert md == render_markdown(report)
-    assert "belong to no leaderboard" in md
+    assert "excluded from agent leaderboards" in md
     assert f"0 of {len(answers)} answer(s)" in md
     # A disagreement shows both sides: the judge's reason and the reviewers'.
     row = next(
@@ -475,7 +475,7 @@ def test_cli_calibrate(tmp_path: Path) -> None:
     )
     assert r.exit_code == 0, r.output
     assert "Judge calibration on pilot" in r.output
-    assert "not yet agreed by 2 reviewers" in r.output
+    assert "confirmed by fewer than 2 reviewers" in r.output
     report = CalibrationReport.model_validate_json(
         (out / "calibration.json").read_text()
     )

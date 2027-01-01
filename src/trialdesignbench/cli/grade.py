@@ -25,8 +25,7 @@ BACKENDS = ", ".join(JUDGE_BACKENDS)
 def judge_from_options(
     kind: str | None, model: str | None, votes: int, fake_verdict: str
 ) -> Judge:
-    """The judge `--judge`, `--judge-model`, `--judge-votes`, and
-    `--fake-verdict` select; exits with the reason when they are invalid."""
+    """Build a judge from CLI options, exiting with an error if invalid."""
     if kind == "fake":
         if fake_verdict not in ("pass", "fail", "unclear"):
             fail("--fake-verdict must be pass, fail, or unclear")
@@ -39,7 +38,7 @@ def judge_from_options(
 
 def grade(
     submission_dir: Annotated[
-        Path, typer.Argument(help="Directory with output.json and output.R.")
+        Path, typer.Argument(help="Directory containing output.json and output.R.")
     ],
     rubrics: Annotated[Path, typer.Option("--rubrics", help="Hidden rubrics.json.")],
     out: Annotated[Path, typer.Option("--out", "-o", help="Output directory.")],
@@ -55,28 +54,29 @@ def grade(
         str | None,
         typer.Option(
             "--judge",
-            help=f"{BACKENDS}, or fake (default: the provider of --judge-model).",
+            help=f"{BACKENDS}, or fake (default: provider of --judge-model).",
         ),
     ] = None,
     judge_model: Annotated[
         str | None,
         typer.Option(
             "--judge-model",
-            help=f"Judge model, <provider>/<model> with provider one of "
+            help=f"Judge model as <provider>/<model>; provider must be one of "
             f"{BACKENDS} (default: ${JUDGE_MODEL_ENV}, then {DEFAULT_JUDGE_MODEL}).",
         ),
     ] = None,
     judge_votes: Annotated[
-        int, typer.Option("--judge-votes", min=1, help="Majority vote over k calls.")
+        int, typer.Option("--judge-votes", min=1, help="Majority vote over K calls.")
     ] = 1,
     fake_verdict: Annotated[
         str, typer.Option("--fake-verdict", help="Verdict for --judge fake.")
     ] = "pass",
     rscript_timeout: Annotated[
-        float, typer.Option("--rscript-timeout", help="Seconds for `Rscript output.R`.")
+        float,
+        typer.Option("--rscript-timeout", help="Timeout in seconds for Rscript."),
     ] = DEFAULT_RSCRIPT_TIMEOUT_SEC,
 ) -> None:
-    """Grade one submission. Exit code 0 when graded, 3 when status is error."""
+    """Grade one submission. Exits 0 when graded, or 3 when status is error."""
     try:
         run = grade_directory(
             submission_dir,

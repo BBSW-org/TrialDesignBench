@@ -51,18 +51,22 @@ def build(
         str,
         typer.Option(
             "--judge-model",
-            help=f"Rubric judge model, <provider>/<model> with provider one of "
-            f"{_JUDGES}.",
+            help=f"Rubric judge model as <provider>/<model>; provider must be one "
+            f"of {_JUDGES}.",
         ),
     ] = DEFAULT_JUDGE_MODEL,
     agent_timeout: Annotated[
-        float, typer.Option("--agent-timeout", help="Seconds.")
+        float, typer.Option("--agent-timeout", help="Agent timeout in seconds.")
     ] = 3600.0,
     verifier_timeout: Annotated[
-        float, typer.Option("--verifier-timeout", help="Seconds.")
+        float, typer.Option("--verifier-timeout", help="Verifier timeout in seconds.")
     ] = 1800.0,
-    cpus: Annotated[int, typer.Option("--cpus")] = 2,
-    memory_mb: Annotated[int, typer.Option("--memory-mb")] = 4096,
+    cpus: Annotated[
+        int, typer.Option("--cpus", help="CPU limit for the task container.")
+    ] = 2,
+    memory_mb: Annotated[
+        int, typer.Option("--memory-mb", help="Memory limit in MB.")
+    ] = 4096,
     allow_missing_document: Annotated[
         bool,
         typer.Option(
@@ -74,7 +78,8 @@ def build(
         bool,
         typer.Option(
             "--allow-missing-figures",
-            help="Build tasks whose document links to figures the dataset lacks.",
+            help="Build tasks whose documents link to figures missing from the "
+            "dataset.",
         ),
     ] = False,
 ) -> None:

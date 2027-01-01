@@ -1,23 +1,22 @@
-"""Materialize canonical dataset tasks as Harbor task directories.
+"""Materializes canonical dataset tasks as Harbor task directories.
 
-Each task gets:
+Directory layout created for each task:
 
     <tasks_dir>/<task_id>/
-      task.toml          Harbor config (network allowlist placeholder)
-      instruction.md     prompt template + question skeleton + source document
-      environment/       empty (prebuilt image), a Dockerfile adding the
-                         document's figures to it, or our Dockerfile context
+      task.toml          Harbor configuration with empty allowlist placeholders
+      instruction.md     Prompt template, question skeleton, and source document
+      environment/       Empty (prebuilt image), a Dockerfile adding document
+                         figures, or the full environment Dockerfile context
       tests/
-        Dockerfile       verifier image: shared image + /tests files
-        test.sh          runs `tdb grade`
-        rubrics.json     hidden grading spec
+        Dockerfile       Verifier image built on the shared image plus /tests
+        test.sh          Runs `tdb grade`
+        rubrics.json     Hidden grading rubrics
 
-Network policy has two phases. `[environment]` is the baseline during agent
-setup (and the healthcheck); `[agent]` applies during `agent.run()`. Both
-`allowed_hosts` lists are written empty (deny all) with marker comments;
-`tdb run` fills them per agent and auth mode: the model API hosts for the
-agent phase, plus Harbor's install hosts for the setup baseline when the
-agent is not preinstalled in the image.
+Network policy has two phases: `[environment]` is the baseline during agent
+setup and healthcheck, and `[agent]` applies during `agent.run()`. Both
+`allowed_hosts` lists start empty with marker comments that `tdb run` fills
+with model API hosts (plus setup install hosts when an agent is installed at
+setup).
 """
 
 from __future__ import annotations
@@ -90,7 +89,7 @@ from `/app`."""
 
 
 def default_template() -> str:
-    """The packaged prompt template (copy of the intake system prompt)."""
+    """Returns the packaged prompt template (copy of the intake system prompt)."""
     return (
         files("trialdesignbench.templates")
         .joinpath("system_prompt.txt")
@@ -105,7 +104,8 @@ def render_instruction(
     *,
     has_figures: bool = False,
 ) -> str:
-    """Agent instruction: template, sandbox note, question block, outputs, document."""
+    """Renders `instruction.md` from the template, sandbox note, questions, and
+    source document."""
     block = json.dumps(record.skeleton(), indent=2, ensure_ascii=False)
     doc = (
         document
@@ -189,7 +189,7 @@ def render_task_toml(
     template_sha256: str,
     n_figures: int = 0,
 ) -> str:
-    """Harbor `task.toml` for one task."""
+    """Renders Harbor `task.toml` for one task."""
     extraction = sum(q.question_type == "extraction_only" for q in record.questions)
     metadata: dict[str, Any] = {
         "trial_id": record.trial_id,
@@ -286,7 +286,7 @@ def render_task_toml(
 
 
 def render_test_sh(grader_source: GraderSource, version: str) -> str:
-    """Verifier `test.sh` for the chosen grader source."""
+    """Renders verifier `test.sh` for the configured grader source."""
     grade_args = (
         "grade /app --rubrics /tests/rubrics.json --out /logs/verifier "
         "--trajectory /logs/agent/trajectory.json"
@@ -324,10 +324,11 @@ PYTHONPATH=/tests/grader {TDB_PYTHON} -m trialdesignbench.cli.main {grade_args}
 def stage_figures(
     figures: Sequence[str], task_src: Path, context: Path, options: BuildOptions
 ) -> None:
-    """Add the figures to the agent environment as `/app/images`.
+    """Copies linked document figures into the agent image context at `/app/images`.
 
-    Extends the staged Dockerfile in Dockerfile mode, and otherwise writes one
-    that is `FROM` the shared image. Only the agent environment gets them.
+    Extends the staged Dockerfile in Dockerfile mode; otherwise creates a
+    Dockerfile based on the shared image. Figures are added to the agent
+    environment only.
     """
     images = context / IMAGES_DIR
     images.mkdir()
@@ -348,7 +349,7 @@ def stage_figures(
 
 
 def render_tests_dockerfile(options: BuildOptions) -> str:
-    """Verifier image definition: shared image plus /tests files."""
+    """Renders `tests/Dockerfile` layering verifier files onto the shared image."""
     copy = (
         "COPY --chmod=755 test.sh /tests/test.sh\n"
         "COPY rubrics.json /tests/rubrics.json\n"

@@ -41,14 +41,14 @@ def sha256_file(path: Path) -> str:
 
 
 def sha256_json(obj: Any) -> str:
-    """Digest of canonical JSON (sorted keys, no whitespace)."""
+    """Returns the SHA-256 digest of canonical JSON (sorted keys, compact)."""
     return sha256_text(json.dumps(obj, sort_keys=True, separators=(",", ":")))
 
 
 def digest_tree(root: Path, exclude: Iterable[str] = ()) -> str:
-    """Content digest of a directory: relative paths plus file hashes.
+    """Returns a content digest over relative paths and file hashes under `root`.
 
-    Independent of timestamps and permissions, so it is stable across copies.
+    Ignores timestamps and file permissions so digests stay stable across copies.
     """
     excluded = set(exclude)
     entries = []
@@ -61,7 +61,7 @@ def digest_tree(root: Path, exclude: Iterable[str] = ()) -> str:
 
 
 def git_sha(path: Path | None = None) -> str | None:
-    """HEAD commit of the repository containing `path`, with a dirty marker."""
+    """Returns the HEAD commit SHA for `path`, appending `-dirty` if modified."""
     if shutil.which("git") is None:
         return None
     cwd = str(path or Path.cwd())
@@ -86,7 +86,7 @@ def git_sha(path: Path | None = None) -> str | None:
 
 
 def command_output(args: list[str], timeout: float = 30.0) -> str | None:
-    """First line of a command's stdout, or None if it cannot run."""
+    """Returns the first line of stdout from running `args`, or None on error."""
     if shutil.which(args[0]) is None:
         return None
     try:
@@ -106,7 +106,7 @@ def harbor_version() -> str | None:
 
 
 def docker_image_inspect(image: str) -> dict[str, Any] | None:
-    """`docker image inspect` output for a local image, or None."""
+    """Returns parsed `docker image inspect` metadata for a local image, or None."""
     if shutil.which("docker") is None:
         return None
     try:
@@ -126,7 +126,7 @@ def docker_image_inspect(image: str) -> dict[str, Any] | None:
 
 
 def docker_image_digest(image: str) -> str | None:
-    """Repo digest if the image was pulled, else the local image ID."""
+    """Returns the image's repo digest if pulled, or its local image ID."""
     info = docker_image_inspect(image)
     if info is None:
         return None

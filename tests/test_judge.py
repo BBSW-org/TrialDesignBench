@@ -261,7 +261,7 @@ def test_judge_backend_from_model(monkeypatch: pytest.MonkeyPatch) -> None:
         "OPENCODE_API_KEY",
         "opencode.ai",
     )
-    # Every judge model carries its provider; nothing is inferred from the id.
+    # Judge models always carry a provider prefix; none is inferred from ID.
     with pytest.raises(ValueError, match="must be <provider>/<model>"):
         judge_backend("claude-opus-5-6")
     with pytest.raises(ValueError, match="must be <provider>/<model>"):
@@ -423,7 +423,7 @@ def test_opencode_go_chat_completions(
     assert headers["authorization"] == "Bearer sk-test"
     assert headers["x-opencode-session"] == "s1"
     assert headers["user-agent"].startswith("trialdesignbench/")
-    # The log holds the protocol-independent request and the wire response.
+    # The log records the shared request payload and the wire response.
     assert out.exchanges[0]["request"]["model"] == "kimi-k3.1-pro"
     assert out.exchanges[1]["response"]["protocol"] == "chat"
     assert out.exchanges[1]["response"]["output_text"] == _results_text(ids)

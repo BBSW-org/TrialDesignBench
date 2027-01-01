@@ -12,106 +12,102 @@ uv run tdb calibrate \
   [--concurrency N]
 ```
 
-Every rubric score passes through the [judge](judge.md). Calibration measures
-the judge itself: how often it gives credit or overlooks an error where
-reviewers would not, how often it withholds credit or charges a penalty where
-reviewers would not, and how often it changes its mind between two identical
-calls. Run it before
-comparing agents, and again whenever the judge model or the judge prompt
-changes.
+Every rubric score depends on the [judge](judge.md). Calibration measures a
+judge directly: how often it awards credit or overlooks an error when reviewers
+fail the criterion, how often it withholds credit or applies a penalty when
+reviewers pass the criterion, and how often its verdicts change across
+identical calls. Run calibration before comparing agents, and repeat it
+whenever you change the judge model or judge prompt.
 
-`tdb calibrate` has a judge grade a set of fixed answers whose correct
-verdicts are known, and compares. The judge is called exactly as in
-`tdb grade`: the same prompt, response contract, retries, and voting. It sees
-the question, the answer, and the criteria, and never the expected verdicts.
+`tdb calibrate` runs a judge on fixed answers with known expected verdicts and
+compares the outputs. It calls the judge through the same code path as
+`tdb grade` (same prompt, response schema, retries, and voting), passing only
+the question, answer, and criteria while withholding expected verdicts.
 
-The results describe judges, not agents. They are written to their own files
-and `tdb report` never reads them.
+Calibration outputs describe judges only. `tdb calibrate` writes them to its
+own output directory, and `tdb report` ignores them.
 
 ## Calibration set
 
-A calibration set is a directory of questions. Each question has a rubric and
-several answers, and each answer has the verdict reviewers expect for every
-criterion.
+A calibration set is a directory of questions. Each question contains a rubric
+and several answers, and each answer contains the expected reviewer verdict for
+every criterion.
 
 ```text
 <set>/
   <question>/
-    question.json    the question, its rubrics, and what they rest on
+    question.json    Question, rubrics, and source passage or derivation
     <answer>/
-      output.json    the answer as an agent writes it, with one entry
-      output.R       for a derivation question
-      labels.json    expected verdicts, hidden from the judge
+      output.json    Single-question answer in agent submission format
+      output.R       Required for derivation questions
+      labels.json    Expected verdicts, hidden from the judge
 ```
 
-- `question.json` holds `question` and `rubrics` in the format of a task's
-  `rubrics.json`, and `source`: the document passage or the derivation that
-  makes the criteria the correct answer.
-- An answer is a submission for that one question. It must pass the same
-  `output.json` check as an agent's submission.
-- `labels.json` gives, for every criterion of the question, `expected`
-  (`pass` or `fail`) and a `rationale`. It also holds a `description` of what
-  sets the answer apart, the `split`, and the `reviewers`.
+- `question.json` contains `question` and `rubrics` (matching a task's
+  `rubrics.json`) plus `source` (the document passage or derivation justifying
+  the criteria).
+- Each answer directory represents a submission for one question and must pass
+  the same `output.json` validation as an agent submission.
+- `labels.json` records `expected` (`pass` or `fail`) and `rationale` for every
+  criterion, along with a `description` of what distinguishes the answer, its
+  `split`, and its `reviewers`.
 
-A verdict means the same for both kinds of criteria, as in
-[grading](grade.md#rubric-judging): `pass` is a satisfied `Add` criterion or
-a `Deduct` error the answer does not commit, and `fail` is an unsatisfied
-`Add` criterion or a `Deduct` error it commits.
+Verdicts follow the same convention as [grading](grade.md#rubric-judging):
+`pass` means an `Add` requirement is satisfied or a `Deduct` error is absent;
+`fail` means an `Add` requirement is missed or a `Deduct` error is present.
 
-`tdb calibrate` checks the whole set before the first judge call and lists
-every problem: a missing or unknown label, an answer that is not a valid
-submission, a derivation answer without `output.R`, a question without `Add`
-criteria.
+`tdb calibrate` validates the entire calibration set before making API calls
+and lists all issues, including missing or unknown labels, invalid submissions,
+derivation answers missing `output.R`, and questions without `Add` criteria.
 
-### Writing a set
+### Write a calibration set
 
-- **Change one thing at a time.** Start from a reviewed correct answer and
-  write variants that differ from it in one respect: the right value without
-  a derivation, a wrong method that lands near the right value, an
-  equivalent method, an explanation that the code contradicts, a value just
-  inside and just outside the tolerance, a correct answer in other words, a
-  correct answer with a false claim added. A disagreement then points at one
-  behavior of the judge.
-- **Only clear verdicts.** `expected` is `pass` or `fail`. An answer for
-  which careful reviewers would not agree on a criterion does not belong in
-  a calibration set.
-- **Two reviewers.** Two reviewers label every criterion independently,
-  resolve their differences, record the reason in `rationale`, and sign in
-  `reviewers`. An answer with fewer than two reviewers is a draft: the
-  report counts drafts and the command warns about them.
-- **Hold some answers out.** Mark answers `dev` or `holdout`. Use the `dev`
-  answers while changing the judge prompt, and run the `holdout` answers
-  once afterwards to check that the change did not only fit the answers it
-  was tuned on.
+Follow these guidelines when authoring calibration answers:
+
+- Vary one property per answer. Start from a reviewed correct answer and create
+  variants that change one detail at a time: the right value without a
+  derivation, a wrong method that lands near the right value, an equivalent
+  method, an explanation contradicting the code, values just inside and outside
+  tolerance, a correct paraphrase, or a correct answer with a false claim
+  added. Each disagreement then isolates one judge behavior.
+- Include only clear cases. `expected` must be `pass` or `fail`. Omit cases
+  where careful reviewers disagree on a criterion.
+- Confirm labels with two reviewers. Two reviewers label every criterion
+  independently, resolve disagreements, record the reasoning in `rationale`,
+  and sign in `reviewers`. Answers with fewer than two reviewers are marked as
+  drafts; `tdb calibrate` warns about them and reports the draft count.
+- Separate `dev` and `holdout` splits. Tune judge prompt edits on `dev` answers
+  and evaluate on `holdout` once afterward to verify that improvements
+  generalize.
 
 ### Pilot set
 
-`data/calibration/pilot` holds three synthetic questions with 22 answers and
-90 labelled criteria:
+`data/calibration/pilot` contains three synthetic questions with 22 answers and
+90 labeled criteria:
 
-| Question | Kind | Answers | What the answers vary |
+| Question | Kind | Answers | Variations covered |
 | --- | --- | --- | --- |
-| `two-look-alpha` | derivation | 8 | method (joint distribution, subtraction, independence, equivalent integration), a value quoted without a derivation, code that contradicts the explanation, values inside and outside the tolerance |
-| `pfs-new-therapy` | extraction | 8 | wording, the boundary of a date rule, a missing element, a wrong reason that no criterion asks for, an answer that is wrong without making the false claim, the false claim stated two ways |
-| `fixed-sequence` | extraction | 6 | a correct answer with an invented procedure added, a wrong order, a wrong procedure, harmless extra detail, other names for the right procedure |
+| `two-look-alpha` | Derivation | 8 | Method (joint distribution, subtraction, independence, equivalent integration), value quoted without derivation, code contradicting explanation, values inside and outside tolerance |
+| `pfs-new-therapy` | Extraction | 8 | Wording, date rule boundary, missing element, wrong reason outside criteria, wrong answer without the false claim, false claim stated two ways |
+| `fixed-sequence` | Extraction | 6 | Correct answer with an invented procedure added, wrong order, wrong procedure, harmless extra detail, alternative names for the right procedure |
 
-Each question has one `Deduct` criterion, and the answers include ones that
-commit the error and ones that only come close to it. For every requirement
-of a question, some answer fails the requirement without committing the
-error, so a judge that derives a penalty from a failed requirement is caught.
+Each question includes one `Deduct` criterion alongside answers that commit the
+error and answers that only come close. For every requirement, at least one
+answer fails the requirement without committing the penalty error, catching
+judges that mistakenly infer a penalty from a failed requirement.
 
 !!! warning
 
-    The pilot's labels are drafts. The answers were written so that each
-    verdict follows from the criterion text, and the R code of every
-    derivation answer runs and prints the value the answer reports, but no
-    label has been confirmed by two reviewers yet. Use the pilot to compare
-    judges and to catch regressions, not to claim an error rate.
+    Pilot labels are drafts. Each answer was constructed so that its verdicts
+    follow from the criterion text, and every derivation answer's R script runs
+    and prints its reported value, but two reviewers have not confirmed the
+    labels. Use the pilot set to compare judges and detect regressions rather
+    than to report an absolute error rate.
 
 ## Run
 
 ```bash
-export ANTHROPIC_API_KEY=... # the key of each judge's provider
+export ANTHROPIC_API_KEY=... # API key for each judge's provider
 uv run tdb calibrate \
 	data/calibration/pilot \
 	--judge-model anthropic/claude-opus-5-6 \
@@ -120,47 +116,45 @@ uv run tdb calibrate \
 	--out tmp/calibration
 ```
 
-- `--judge-model` may be repeated. Every judge grades the same answers, so
-  the rows of the report are comparable.
-- `--repeats N` has each judge grade each answer N times. The repeats are
-  separate gradings, which shows how stable a verdict is. `--judge-votes K`
-  is different: it is the judge setting of `tdb grade`, a majority vote
-  inside one grading. To calibrate the configuration a benchmark run uses,
-  pass the same `--judge-votes`.
-- `--split dev` or `--split holdout` limits the run to those answers.
-- `--judge fake` grades with a fixed verdict and no API call, to try a set.
+- Repeat `--judge-model` to evaluate multiple judges on identical answers and
+  compare them side by side.
+- Pass `--repeats N` to run N independent gradings per answer and measure
+  verdict stability. This differs from `--judge-votes K`, which runs a majority
+  vote within one grading (pass the same `--judge-votes` value used in
+  benchmark runs to calibrate that configuration).
+- Pass `--split dev` or `--split holdout` to evaluate one split.
+- Pass `--judge fake` to test a calibration set with fixed verdicts and no API
+  calls.
 
-The command exits 0 when every criterion was judged and 3 when a judge call
-failed. A failed call is recorded as `error` verdicts and counted, as in
-grading, and the report lists the answers it happened on with the error.
+`tdb calibrate` exits 0 when every criterion is judged and 3 when any judge
+call fails. Failed calls record `error` verdicts and appear in the report with
+their error messages.
 
 ## Report
 
-| File | Content |
+| File | Contents |
 | --- | --- |
-| `calibration.json` | full `CalibrationReport`: the set's digest and size, repeats, and per judge the model, prompt hash, SDK version, votes, metrics, and every judgment with the judge's and the reviewers' rationale |
-| `calibration.md` | the same as tables, with every disagreement and every failed judge call listed |
-| `judge/<n>-<judge>/<repeat>/<question>/<answer>.json` | raw judge requests and responses |
+| `calibration.json` | Full `CalibrationReport`: set digest and size, repeat count, and for each judge the model, prompt hash, SDK version, vote count, metrics, and every judgment with both judge and reviewer rationales |
+| `calibration.md` | Tabular summary listing all disagreements and failed judge calls |
+| `judge/<n>-<judge>/<repeat>/<question>/<answer>.json` | Raw judge requests and responses |
 
-A verdict here is one repeat of one labelled criterion. Each figure is shown
-with its denominator, overall and separately for `Add` and `Deduct` criteria
-and for each split.
+Each verdict corresponds to one repeat of one labeled criterion. The report
+shows every metric with its denominator overall, by `Add` and `Deduct` kind,
+and by split:
 
-| Figure | Meaning |
+| Metric | Meaning |
 | --- | --- |
-| Agreement | verdicts equal to the expected one, of all verdicts. `unclear` and `error` are never agreement. |
-| False acceptance | verdicts `pass` where reviewers expect `fail`, of the verdicts where they expect `fail`. For a `Deduct` criterion: an error the judge missed. |
-| False rejection | verdicts `fail` where reviewers expect `pass`, of the verdicts where they expect `pass`. For a `Deduct` criterion: a penalty the answer did not deserve. |
-| Unclear, Errors | counts of `unclear` verdicts and of verdicts lost to a failed judge call |
-| Unstable | labelled criteria whose verdict was not the same in every repeat, of all labelled criteria |
+| Agreement | Verdicts matching the expected verdict out of all verdicts (`unclear` and `error` never count as agreement) |
+| False acceptance | Verdicts of `pass` where reviewers expect `fail`, out of all expected `fail` verdicts (for `Deduct`, an error the judge missed) |
+| False rejection | Verdicts of `fail` where reviewers expect `pass`, out of all expected `pass` verdicts (for `Deduct`, an unwarranted penalty) |
+| Unclear, Errors | Counts of `unclear` verdicts and verdicts lost to failed judge calls |
+| Unstable | Labeled criteria whose verdict varied across repeats, out of all labeled criteria |
 
-False acceptance inflates scores and false rejection deflates them, so the
-two are reported apart. The list of disagreements gives, for each one, the
-answer, the criterion, the expected verdict, the judge's verdicts, and both
-rationales. Read it before the rates: with a small set a single disagreement
-moves a rate by several points, and a disagreement can also mean that a label
-or a criterion is wrong.
+Because false acceptance inflates scores and false rejection deflates them, the
+report tracks them separately. Inspect the disagreement list before interpreting
+aggregate rates: in small sets a single case shifts a percentage by several
+points, and a disagreement can also point to an ambiguous label or criterion.
 
-The report records what is needed to compare two runs: the digest of the set,
-the scoring version, and for each judge the model, the sha256 of the judge
-prompt, the SDK version, and the vote setting.
+To support comparisons between runs, the report records the calibration set
+digest, scoring version, and each judge's model, prompt SHA-256 hash, SDK
+version, and vote count.

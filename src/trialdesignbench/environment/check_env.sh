@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Print the versions baked into the environment image as JSON-ish lines and
-# fail if any required component is missing. Run by `tdb env check`.
+# Print component versions installed in the environment image and exit nonzero
+# if any required component is missing. Run by `tdb env check`.
 set -uo pipefail
 
 status=0
-# Values come from command substitutions (subshells), so a missing component
-# is signalled by the value MISSING rather than by setting `status` there.
+# Values come from command substitutions (subshells), so missing components
+# print MISSING rather than updating `status` directly.
 report() {
     printf '%-22s %s\n' "$1" "$2"
     case "$2" in *MISSING*) status=1 ;; esac

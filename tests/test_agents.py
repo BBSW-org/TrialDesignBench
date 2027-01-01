@@ -41,7 +41,7 @@ def test_profile_is_consistent(profile: agents.AgentProfile) -> None:
         lv for lv in agents.EFFORT_LEVELS if lv in effort.levels
     )
     assert agents.DEFAULT_EFFORT not in effort.levels
-    # The closed-book kwargs never set the effort; --effort owns that kwarg.
+    # Closed book kwargs do not set effort; --effort controls that kwarg.
     assert effort.kwarg not in profile.kwargs
     assert effort.how and effort.note
 
@@ -67,11 +67,11 @@ def _imports(path: Path) -> set[str]:
 
 
 def test_only_the_plugin_imports_harbor() -> None:
-    """Core modules never import Harbor; the plugin imports nothing of tdb.
+    """Core modules do not import Harbor, and the plugin does not import tdb.
 
     `harbor_agents.py` runs inside Harbor's process as a standalone copy
-    (`tdb_harbor_agents`), so it can rely on Harbor and the standard library
-    only; everything else integrates with Harbor through files.
+    (`tdb_harbor_agents`), so it imports Harbor and the standard library only.
+    All other modules integrate with Harbor through files.
     """
     src = ROOT / "src/trialdesignbench"
     for path in sorted(src.rglob("*.py")):
@@ -171,7 +171,7 @@ def test_grok_policy_file_matches_profile() -> None:
 
 
 def test_opencode_policy_file_matches_profile() -> None:
-    """The image's root-owned OpenCode config denies what the profile denies."""
+    """The image's system OpenCode config denies the same tools as the profile."""
     policy = json.loads(
         (ROOT / "src/trialdesignbench/environment/opencode-managed.json").read_text()
     )
@@ -189,7 +189,7 @@ def test_opencode_policy_file_matches_profile() -> None:
 
 @PROFILES
 def test_every_agent_sets_harbors_web_switch(profile: agents.AgentProfile) -> None:
-    """Harbor's shared option is explicit, so its own rule changes nothing."""
+    """Each profile sets Harbor's `disable_web_search` option explicitly."""
     assert profile.kwargs["disable_web_search"] is True
     assert profile.disabled_tools
 

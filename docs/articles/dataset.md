@@ -1,7 +1,8 @@
 # Dataset
 
-Curated reviewer submissions (`data/json/*.json`) are imported into a
-canonical, versioned dataset that every later stage reads.
+Use `tdb dataset import` to convert curated reviewer submissions
+(`data/json/*.json`) into a canonical, versioned dataset that all downstream
+stages read.
 
 ## Import
 
@@ -13,46 +14,50 @@ uv run tdb dataset import \
 	--dataset-version 1.0.0
 ```
 
-- **One task per trial.** The task id is a filesystem- and registry-safe slug
-  of `trial_id`: `10.1200_jco-24-01818` becomes `10-1200-jco-24-01818`. A
-  leading URL scheme and `doi.org/` are dropped, so
-  `doi.org/10.1056/nejmoa2505669` becomes `10-1056-nejmoa2505669`. The
-  original `trial_id` is kept in `task.json`.
-- **Submission selection.** With several submissions for one trial, the latest
-  `submittedAt` wins. Pass `--username` to pick one reviewer's submission
-  instead. The choice (`latest` or `username`), the number of candidates, and
-  the intake file's sha256 are recorded.
-- **Documents.** `--documents DIR` looks for `<task_id>.md`, `<trial_id>.md`
-  (with `/` replaced by `_`), or `<intake file stem>.md`. A task without a
-  document is imported with `document: null`.
-- **Figures.** Figures the document links to as `./images/<file>` (the Mathpix
-  export format, in Markdown or `\includegraphics` form) are read from
-  `images/` beside the document and copied into the task. Only linked files are
-  copied, so documents in one directory can share `images/`. Remote image links
-  are left as they are: the agent is offline and cannot open them.
-- **Exposure.** `--publicly-indexed/--not-publicly-indexed` records whether the
-  source documents are publicly indexed (journal supplement, registry), so
-  reports can split results by training-data exposure. The default is unknown.
+The importer applies these rules to each trial:
+
+- Task IDs: each trial becomes one task whose ID is a slug of `trial_id` safe
+  for filesystems and registries. For example, `10.1200_jco-24-01818` becomes
+  `10-1200-jco-24-01818`. Any leading URL scheme and `doi.org/` prefix are
+  stripped, so `doi.org/10.1056/nejmoa2505669` becomes
+  `10-1056-nejmoa2505669`. The original `trial_id` stays in `task.json`.
+- Submission selection: when multiple submissions exist for one trial, the
+  latest `submittedAt` timestamp wins. Pass `--username` to select a specific
+  reviewer's submission. The manifest records the selection rule (`latest` or
+  `username`), candidate count, and intake file SHA-256 digest.
+- Documents: `--documents DIR` looks for `<task_id>.md`, `<trial_id>.md`
+  (with `/` replaced by `_`), or `<intake file stem>.md`. Tasks without a
+  matching file are imported with `document: null`.
+- Figures: any `./images/<file>` link in the document (Markdown or
+  `\includegraphics` from Mathpix exports) is copied from the `images/`
+  directory beside the document into the task. Only linked files are copied,
+  allowing documents in the same directory to share one `images/` folder.
+  Remote image URLs remain unchanged because offline agents cannot open them.
+- Training data exposure: `--publicly-indexed` or `--not-publicly-indexed`
+  records whether the source documents appear in a public index such as a
+  journal supplement or registry, allowing reports to split results by
+  exposure. The default is unknown.
 
 ## Layout
 
 ```text
 <dataset_dir>/
-  dataset.json      schema_version, dataset_version, per-task digests, digest
+  dataset.json      schema_version, dataset_version, task digests, dataset digest
   <task_id>/
-    task.json       TaskRecord: trial id, source submission, document ref,
+    task.json       TaskRecord: trial ID, source submission, document reference,
                     agent-visible question skeleton
-    document.md     Protocol/SAP text (Mathpix Markdown)
-    images/         Figures linked in document.md, when it has any
-    rubrics.json    Hidden RubricSet: questions + criteria per dimension
+    document.md     Protocol or Statistical Analysis Plan (SAP) text (Mathpix Markdown)
+    images/         Figures linked in document.md, if any
+    rubrics.json    Hidden RubricSet: questions and criteria per dimension
 ```
 
-`rubrics.json` is the only file with rubric text. It is copied into each
-Harbor task's `tests/` directory, which runs in a separate verifier container
-the agent never sees.
+`rubrics.json` is the only file containing rubric text. `tdb build` copies it
+only into each Harbor task's `tests/` directory, which runs in a separate
+verifier container outside the agent environment.
 
-Criteria get stable ids of the form `<question>/<dimension>/<n>`, for example
-`P-004/inputs-used/2`. Extraction questions use the dimension slug `answer`.
+Each criterion receives a stable ID of the form `<question>/<dimension>/<n>`,
+such as `P-004/inputs-used/2`. Extraction questions use the dimension slug
+`answer`.
 
 ## Check
 
@@ -60,11 +65,15 @@ Criteria get stable ids of the form `<question>/<dimension>/<n>`, for example
 uv run tdb dataset check tmp/dataset
 ```
 
-The check fails (non-zero exit) when a task has no source document, a document
-does not match its recorded sha256, a linked figure is missing, a file was
-changed after import (digest mismatch), question ids differ between `task.json`
-and `rubrics.json`, a criterion has a `scoring` value other than `Add` or
-`Deduct`, or a question has no `Add` criteria.
+`tdb dataset check` exits with a nonzero status if any of the following occur:
+
+- A task has no source document.
+- A document's SHA-256 digest differs from its recorded value.
+- A linked figure is missing.
+- Any task file changed after import (digest mismatch).
+- Question IDs differ between `task.json` and `rubrics.json`.
+- A criterion has a `scoring` value other than `Add` or `Deduct`.
+- A question has no `Add` criteria.
 
 ## Attach a document later
 
@@ -76,34 +85,36 @@ uv run tdb dataset attach-document \
 	--source "Mathpix conversion of the JCO protocol supplement"
 ```
 
-This writes `document.md`, replaces the task's `images/` with the linked
-figures found in `images/` beside the new document, updates `task.json`, and
-refreshes every digest.
+This command writes `document.md`, replaces the task's `images/` directory with
+the linked figures from `images/` beside the new document, updates `task.json`,
+and refreshes all digests.
 
 ## Rubric scoring values
 
-A criterion's `scoring` value is one of two kinds:
+Each criterion sets `scoring` to one of two values:
 
-| `scoring` | Kind | The criterion describes | Effect on the question score |
+| `scoring` | Kind | Description | Effect on question score |
 | --- | --- | --- | --- |
-| `Add` | requirement | something a correct answer contains | its weight is earned when the answer satisfies it |
-| `Deduct` | penalty | a specific error, such as a false claim or a wrong method | its weight is taken off when the answer commits it |
+| `Add` | Requirement | Element that a correct answer contains | Adds its weight when the answer satisfies it |
+| `Deduct` | Penalty | Specific error, such as a false claim or wrong method | Subtracts its weight when the answer commits it |
 
-The import fails on any other value, and on a question without an `Add`
-criterion: penalties alone leave nothing to earn, so the question could not
-be scored. A dataset therefore holds no criterion that a score ignores. The
-scoring rules are in [Grade](grade.md#scoring-scoring_version-2).
+`tdb dataset import` fails on any other `scoring` value and on any question
+without an `Add` criterion, because penalties alone leave no credit to earn. As
+a result, every criterion in a valid dataset contributes to scoring. For the
+full formula, see [Grade](grade.md#scoring).
 
-A `Deduct` criterion works when it:
+Write a `Deduct` criterion with these properties:
 
-- **Names one specific error an answer can commit**, as a statement about the
-  answer: "Identifies a secondary outcome as primary or co-primary".
-- **Is not the negation of a requirement or a catch-all.** An answer that
-  misses a requirement has already lost that credit, so "Does not state the
-  primary endpoint" or "Describes any other procedure" charges the same
-  mistake twice. Keep what a correct answer contains in `Add` criteria.
-- **Can be judged from the answer and the rubric.** The judge does not see the
-  source document. "Invents a procedure not present in the SAP" is judged
-  against what the `Add` criteria of the question say the document contains,
-  so those have to say it.
-- **Has the importance of the harm the error does**, not of the topic.
+- Name one specific error that an answer can make, stated as a fact about the
+  answer, for example "Identifies a secondary outcome as primary or
+  co-primary."
+- Avoid negating a requirement or writing a catchall rule. An answer that omits
+  a requirement already loses that credit, so criteria such as "Does not state
+  the primary endpoint" or "Describes any other procedure" penalize the same
+  mistake twice. Put required elements in `Add` criteria.
+- Make the error judgeable from the answer and the rubric alone. The judge does
+  not receive the source document. A criterion like "Invents a procedure not
+  present in the SAP" is judged against what the question's `Add` criteria say
+  the document contains, so those `Add` criteria must state it.
+- Set the importance weight based on the severity of the error rather than the
+  broad topic.

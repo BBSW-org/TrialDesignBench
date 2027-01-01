@@ -8,47 +8,44 @@
 [![Documentation](https://github.com/BBSW-org/TrialDesignBench/actions/workflows/docs.yml/badge.svg)](https://bbsw-org.github.io/TrialDesignBench/)
 ![License](https://img.shields.io/pypi/l/trialdesignbench)
 
-TrialDesignBench is a community-driven benchmark for evaluating AI agents in
-clinical trial design. The benchmark currently focuses on two core tasks:
+TrialDesignBench is a benchmark for evaluating AI agents in clinical trial
+design. It covers two tasks:
 
-- **Design reproduction:** Given a Statistical Analysis Plan (SAP) or
-  study protocol, evaluate how accurately AI agents can reproduce the
-  trial design using R.
-- **Design generation:** Given high-level clinical requirements,
-  evaluate the ability of AI agents to draft new clinical trial designs using R.
+- Design reproduction: reproduce a statistical design in R from a Statistical
+  Analysis Plan (SAP) or study protocol.
+- Design generation: draft a new clinical trial design in R from clinical
+  requirements.
 
-## How it works
+## Architecture
 
-`trialdesignbench` is a Python package and a thin evaluation framework.
-It owns the task schema, task materialization, the grader, scoring rules,
-aggregation, and provenance.
+`trialdesignbench` is a Python package that defines the task schema, task
+materialization, grader, scoring rules, aggregation, and provenance.
 
-[Harbor](https://github.com/harbor-framework/harbor) is the execution backend
-that runs agent harnesses in Docker. The two interact only through files:
-Harbor task directories, a generated `job.yaml`, and the job directory
-that Harbor writes, plus a small plugin that `job.yaml` points Harbor at,
-which delivers large instructions to the agents through a file rather than
-an exec argument. The currently supported agents are:
+[Harbor](https://github.com/harbor-framework/harbor) runs agent harnesses in
+Docker. The package interacts with Harbor through files: task directories, a
+generated `job.yaml`, the job directory Harbor writes, and a plugin referenced
+in `job.yaml` that passes large instructions to agents through a file instead
+of an exec argument. Supported agents:
 
 - Claude Code (`claude-code`)
 - Codex CLI (`codex`)
 - Grok Build (`grok-build`)
 - OpenCode (`opencode`)
 
-Other Harbor agents are refused because they cannot verifiably run closed book.
-Reasoning effort is a first-class run setting next to the agent and model.
-It is checked per agent before launch, recorded with every job, and
-kept apart in reports.
+Other Harbor agents are unsupported because they cannot run closed book
+(without external web access). Reasoning effort is a standard run setting alongside the
+agent and model. `tdb run` validates it before launch, records it in each job,
+and keeps different effort levels separate in reports.
 
 ## Installation
 
 ```bash
 uv add trialdesignbench           # dataset, build, grade, report
-uv add "trialdesignbench[judge]"  # + SDKs of all rubric judges (or one judge-<provider>)
-uv add "trialdesignbench[harbor]" # + Harbor to run agents
+uv add "trialdesignbench[judge]"  # SDKs for all rubric judges (or one judge-<provider>)
+uv add "trialdesignbench[harbor]" # Harbor to run agents
 ```
 
-For development:
+For local development:
 
 ```bash
 git clone https://github.com/BBSW-org/TrialDesignBench.git
@@ -58,7 +55,8 @@ uv sync --dev
 
 ## Quick start
 
-Canonical dataset from curated submissions and protocol/SAP Markdown:
+Import curated submissions and protocol or SAP Markdown into a canonical
+dataset:
 
 ```bash
 uv run tdb dataset import \
@@ -68,7 +66,7 @@ uv run tdb dataset import \
 uv run tdb dataset check tmp/dataset
 ```
 
-Shared environment image, then Harbor tasks:
+Build the shared environment image and materialize Harbor tasks:
 
 ```bash
 uv run tdb env build
@@ -77,9 +75,9 @@ uv run tdb build \
 	--out tmp/tasks
 ```
 
-Run an agent with the network canary, then aggregate. The agent reads its
-provider's API key (here the `ANTHROPIC_API_KEY`). The rubric judge needs
-the key of its own provider, `ANTHROPIC_API_KEY` by default.
+Run an agent with the network canary, then aggregate the results. Export the
+API key for the agent's model provider (`ANTHROPIC_API_KEY` in this example)
+and the key for the rubric judge's provider (`ANTHROPIC_API_KEY` by default):
 
 ```bash
 export ANTHROPIC_API_KEY=...
@@ -95,7 +93,8 @@ uv run tdb report \
 	--format md
 ```
 
-Grade any directory with `output.json` and `output.R`, no Harbor needed:
+To grade any directory containing `output.json` and `output.R` without Harbor,
+run `tdb grade`:
 
 ```bash
 uv run tdb grade \
@@ -105,7 +104,8 @@ uv run tdb grade \
 	--trajectory path/to/trajectory.json
 ```
 
-Measure a judge against reviewers' verdicts before trusting its scores:
+To check a judge against reviewer verdicts before using its scores, run
+`tdb calibrate`:
 
 ```bash
 uv run tdb calibrate \
@@ -115,25 +115,27 @@ uv run tdb calibrate \
 	--out tmp/calibration
 ```
 
-See the [documentation](https://bbsw-org.github.io/TrialDesignBench/) for the
-dataset format, supported agents and their credentials, the judge, environment
-and network policy, grading rules, and reproducibility guarantees.
+Read the [documentation](https://bbsw-org.github.io/TrialDesignBench/) for the
+dataset format, agent credentials, judge configuration, network policy,
+grading rules, and reproducibility details.
 
 ## Design principles
 
-- **Hidden rubrics.** Agents see the prompt template, the question skeleton,
-  and the source document. Rubrics live only in each task's `tests/`
-  directory, which runs in a separate verifier container.
-- **Decoupled grading.** `tdb grade` is a pure function of the submission
-  (`output.json`, `output.R`, trajectory), the rubrics, and the judge
-  configuration. It runs the same inside Harbor, standalone, and in tests, so
-  recorded runs can be regraded and external submissions compared.
-- **Fail loudly.** Every grading error is an explicit status and zeroes the
-  reward; a missing R runtime or trajectory is never a pass.
-- **Closed book is enforced.** While the agent runs, egress is an allowlist of
-  model API hosts; server-side web tools are disabled in the harness, the
-  grader scans the trajectory for violations, and a network canary proves the
-  policy holds.
-- **One pinned image** for agent and verifier: R with a dated CRAN snapshot,
-  Python, Node, pinned agent CLIs and closed book agent settings, and the
+- Hidden rubrics: agents receive the prompt template, question skeleton, and
+  source document. Rubrics live only in each task's `tests/` directory, which
+  runs in a separate verifier container.
+- Decoupled grading: `tdb grade` depends only on the submission (`output.json`,
+  `output.R`, and trajectory), the rubrics, and the judge configuration. It
+  runs the same way inside Harbor, standalone, and in tests, so you can regrade
+  recorded runs and compare external submissions.
+- Explicit grading errors: every grading failure records an error status and
+  sets the reward to 0. A missing R runtime or trajectory never produces a
+  passing score.
+- Enforced closed book execution: while the agent runs, egress is restricted to
+  an allowlist of model API hosts. Web tools are disabled in the harness, the
+  grader scans the trajectory for network violations, and a network canary
+  checks the egress policy.
+- Shared pinned image: both the agent and verifier run on one image containing
+  R with a dated CRAN snapshot, Python, Node, pinned agent CLIs with closed
+  book system settings, and
   [pharma skills](https://github.com/RConsortium/pharma-skills).

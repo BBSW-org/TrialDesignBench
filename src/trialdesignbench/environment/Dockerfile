@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1.7
 #
-# TrialDesignBench shared environment: one pinned image for the agent and the
-# verifier. Multi-arch (linux/amd64, linux/arm64).
+# TrialDesignBench shared environment image for agent and verifier containers.
+# Multiarch (linux/amd64, linux/arm64).
 #
 # Build with `tdb env build`, which stages this context (including a grader
-# wheel) and passes the pins from `trialdesignbench.environment.PINS`. The
-# ARG defaults below must equal those pins (enforced by the test suite).
+# wheel) and passes version pins from `trialdesignbench.environment.PINS`. The
+# ARG defaults below must match those pins (checked by the test suite).
 
 ARG R_VERSION=4.6.1
 ARG UV_VERSION=0.14.0
@@ -100,15 +100,15 @@ RUN set -eux; \
 
 COPY check_env.sh /opt/tdb/
 
-# --- Non-root agent user ------------------------------------------------------
+# --- Nonroot agent user -------------------------------------------------------
 RUN useradd --create-home --uid 1001 --shell /bin/bash agent \
     && mkdir -p /app /logs/agent /logs/verifier /logs/artifacts \
     && chown -R agent:agent /app /logs \
     && chmod -R a+rX /skills /opt/tdb
 
-# --- Closed-book settings no agent can override ------------------------------
-# Root-owned system config of each CLI: the layer that outranks the config
-# Harbor writes for a trial, the agent user's own, and the project's.
+# --- Closed book system settings that agents cannot override -----------------
+# System configs owned by root outrank Harbor's trial config, user config, and
+# project config.
 COPY grok-requirements.toml /etc/grok/requirements.toml
 COPY opencode-managed.json /etc/opencode/opencode.json
 RUN chmod 644 /etc/grok/requirements.toml /etc/opencode/opencode.json

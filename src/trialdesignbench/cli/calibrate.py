@@ -34,47 +34,50 @@ def calibrate(
         list[str] | None,
         typer.Option(
             "--judge-model",
-            help=f"Judge model to calibrate, <provider>/<model> with provider one "
-            f"of {BACKENDS}; repeat the option to compare judges on the same "
-            f"answers (default: ${JUDGE_MODEL_ENV}, then {DEFAULT_JUDGE_MODEL}).",
+            help=f"Judge model as <provider>/<model>; provider must be one of "
+            f"{BACKENDS}. Repeat to compare judges on the same answers "
+            f"(default: ${JUDGE_MODEL_ENV}, then {DEFAULT_JUDGE_MODEL}).",
         ),
     ] = None,
     judge: Annotated[
         str | None,
         typer.Option(
             "--judge",
-            help=f"{BACKENDS}, or fake (default: the provider of --judge-model).",
+            help=f"{BACKENDS}, or fake (default: provider of --judge-model).",
         ),
     ] = None,
     judge_votes: Annotated[
-        int, typer.Option("--judge-votes", min=1, help="Majority vote over k calls.")
+        int, typer.Option("--judge-votes", min=1, help="Majority vote over K calls.")
     ] = 1,
     repeats: Annotated[
         int,
         typer.Option(
-            "--repeats", min=1, help="Times each judge grades each answer (stability)."
+            "--repeats",
+            min=1,
+            help="Number of times each judge grades each answer to measure stability.",
         ),
     ] = 1,
     split: Annotated[
         str | None,
         typer.Option(
-            "--split", help="Only dev or only holdout answers (default: all)."
+            "--split", help="Restrict to dev or holdout answers (default: all)."
         ),
     ] = None,
     concurrency: Annotated[
-        int, typer.Option("--concurrency", min=1, help="Judge calls in flight.")
+        int,
+        typer.Option("--concurrency", min=1, help="Maximum concurrent judge calls."),
     ] = DEFAULT_CONCURRENCY,
     fake_verdict: Annotated[
         str, typer.Option("--fake-verdict", help="Verdict for --judge fake.")
     ] = "pass",
 ) -> None:
-    """Compare a judge's verdicts with reviewers' on a calibration set.
+    """Compare judge verdicts against reviewer labels on a calibration set.
 
-    Exit code 0 when every criterion was judged, 3 when a judge call failed.
+    Exits 0 when every criterion is judged, or 3 when any judge call fails.
     """
     if split not in (None, "dev", "holdout"):
         fail("--split must be dev or holdout")
-    # Fail on a bad set or judge before the first call is paid for.
+    # Validate the set and judge options before calling any paid API.
     try:
         answers = load_set(set_dir)
     except CalibrationError as exc:
@@ -134,8 +137,8 @@ def calibrate(
             )
     if s.reviewed_answers < s.answers:
         warn(
-            f"{s.answers - s.reviewed_answers} of {s.answers} answer(s) have labels "
-            f"not yet agreed by {REVIEWERS_REQUIRED} reviewers"
+            f"{s.answers - s.reviewed_answers} of {s.answers} answer(s) have draft "
+            f"labels confirmed by fewer than {REVIEWERS_REQUIRED} reviewers"
         )
     console.print(f"wrote {escape(str(out / 'calibration.md'))}")
     if any(c.overall.error for c in report.judges):

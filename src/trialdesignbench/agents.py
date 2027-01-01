@@ -1,33 +1,33 @@
-"""Agents `tdb run` can launch closed book, and why others are refused.
+"""Registry of Harbor agents supported by `tdb run` and unsupported agents.
 
-This module is the one place to edit when adding, changing, or removing an
-agent. Each `AgentProfile` in `AGENTS` records everything `tdb run` needs:
+Edit this module to add, update, or remove an agent. Each `AgentProfile` in
+`AGENTS` specifies the metadata `tdb run` requires:
 
-- the model providers the agent may call (the `provider/` prefix of
-  `--model`, from `trialdesignbench.providers.PROVIDERS`), which fix the
-  API key variable and the API host for `--auth api`;
-- optional subscription login for `--auth subscription`;
-- the pinned CLI version (an `ImagePins` field) and whether the CLI is
-  preinstalled in the image or installed by Harbor during agent setup. In
-  the latter case `setup_hosts` are reachable during setup only;
-- the Harbor kwargs and env vars that disable web tools and nonessential
-  traffic, and the disabled tool names recorded for provenance;
-- how `--effort` reaches the agent (`Effort`): the Harbor kwarg that carries
-  the reasoning effort level and the levels it accepts;
-- the class in `trialdesignbench.harbor_agents` that `tdb run` launches
-  through Harbor's `import_path` (`harbor_class`): Harbor's adapter for the
-  agent with the instruction kept off exec argv and env, see that module;
-- the name Harbor gives that adapter (`harbor_name`), which is what a trial's
-  `result.json` records. It usually equals the agent's name here; OpenCode is
-  `opencode` in TrialDesignBench and `opencode-v2` in Harbor, which keeps
-  its adapter for OpenCode 1.x under `opencode`.
+- Allowed model providers (the `<provider>/` prefix of `--model`, defined in
+  `trialdesignbench.providers.PROVIDERS`), which determine the API key variable
+  and egress host for `--auth api`.
+- Optional subscription authentication for `--auth subscription`.
+- The pinned CLI version (`ImagePins` field) and whether the CLI is
+  preinstalled in the image or installed by Harbor during setup (in which case
+  `setup_hosts` are reachable during setup only).
+- Harbor kwargs and environment variables that disable web tools and
+  nonessential traffic, plus the disabled tool names recorded for provenance.
+- Reasoning effort mapping (`Effort`), including the Harbor kwarg and accepted
+  levels.
+- The plugin class in `trialdesignbench.harbor_agents` launched through
+  Harbor's `import_path` (`harbor_class`), keeping instructions off exec
+  arguments and environment variables.
+- Harbor's adapter name (`harbor_name`), recorded in each trial's
+  `result.json`. This usually matches `name`, except OpenCode uses `opencode`
+  in TrialDesignBench and `opencode-v2` in Harbor (which keeps `opencode` for
+  OpenCode 1.x).
 
-Harbor agents that are not in `AGENTS` are refused; `REFUSED_AGENTS` explains
-why for the notable ones. To add an agent, check its Harbor adapter (for
-example `harbor agent schema <name>`) for how it installs, authenticates, and
-exposes web tools, pin its version in `ImagePins`, add a profile here, and
-confirm the hosts with `tdb env check --canary --agent <name>` and a smoke
-run before marking them verified.
+Harbor agents absent from `AGENTS` are rejected, and `REFUSED_AGENTS` gives
+specific reasons for evaluated adapters that remain unsupported. To add an
+agent, inspect its Harbor adapter (`harbor agent schema <name>`), pin its
+version in `ImagePins`, add an `AgentProfile` here, and verify its hosts with
+`tdb env check --canary --agent <name>` and a smoke run before setting
+`verified=True`.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ to the `harbor` process (a copy beside the task copies, on `PYTHONPATH`)."""
 
 
 class AgentError(ValueError):
-    """Raised when an agent, model, or credential cannot be used closed book."""
+    """Raised when an agent, model, or credential cannot run closed book."""
 
 
 @dataclass(frozen=True)
@@ -60,13 +60,13 @@ class Subscription:
 
     hosts: tuple[str, ...]
     env: Mapping[str, str]
-    """Agent env flags that make Harbor use the login instead of an API key."""
+    """Agent environment flags that instruct Harbor to use subscription login."""
     token_env: str | None = None
-    """Host variable holding a login token."""
+    """Host environment variable containing a login token."""
     file_env: str | None = None
-    """Host variable naming a credential file."""
+    """Host environment variable specifying a credential file path."""
     default_file: str | None = None
-    """Credential file used when `file_env` is unset (`~` is the home dir)."""
+    """Default credential file path when `file_env` is unset (`~` expands)."""
     how: str = ""
     verified: bool = False
     note: str = ""
@@ -81,68 +81,62 @@ EFFORT_LEVELS: tuple[str, ...] = (
     "xhigh",
     "max",
 )
-"""Canonical reasoning effort levels, lowest to highest. Every agent accepts a
-subset (`Effort.levels`), and every model a subset of that."""
+"""Canonical reasoning effort levels from lowest to highest. Each agent accepts
+a subset (`Effort.levels`), and each model accepts a subset of that."""
 
 DEFAULT_EFFORT = "default"
-"""`--effort` value that leaves the harness default in place (no kwarg)."""
+"""Value for `--effort` that keeps the harness default (sets no kwarg)."""
 
 
 @dataclass(frozen=True)
 class Effort:
-    """How `--effort` sets an agent's reasoning effort through Harbor."""
+    """Maps `--effort` to a Harbor reasoning effort kwarg."""
 
     kwarg: str
-    """Harbor kwarg carrying the level (see `harbor agent schema <name>`)."""
+    """Harbor kwarg for the effort level (from `harbor agent schema <name>`)."""
     levels: tuple[str, ...]
-    """Levels the kwarg accepts, lowest to highest. Harbor validates these
-    where its adapter enumerates them; for free-string kwargs the check here
-    is the only one before the trial runs."""
+    """Accepted levels from lowest to highest. Harbor validates enumerated
+    kwargs; for free string kwargs, validation here catches invalid values
+    before launch."""
     how: str
-    """What Harbor turns the kwarg into."""
+    """CLI flag or option Harbor generates from the kwarg."""
     note: str = ""
-    """Default behavior and what happens with a level the model lacks."""
+    """Default behavior and how the harness handles unsupported levels."""
     legacy_kwargs: tuple[str, ...] = ()
-    """Kwargs that carried the level in jobs earlier versions wrote; `tdb
-    report` still reads them."""
+    """Kwargs used in earlier job outputs that `tdb report` still recognizes."""
 
 
 @dataclass(frozen=True)
 class AgentProfile:
-    """How to run one Harbor agent closed book."""
+    """Configuration for running one Harbor agent closed book."""
 
     name: str
-    """The agent's name in TrialDesignBench: `tdb run --agent`, manifests,
-    and reports."""
+    """Agent name in TrialDesignBench (`tdb run --agent`, manifests, reports)."""
     title: str
     providers: tuple[str, ...]
     version_pin: str
-    """`ImagePins` field holding the pinned CLI version."""
+    """Field name on `ImagePins` storing the pinned CLI version."""
     preinstalled: bool
-    """True when the image ships the CLI and Harbor skips its install."""
+    """True when the image includes the CLI so Harbor skips installation."""
     effort: Effort
-    """How `--effort` reaches the agent."""
+    """Mapping from `--effort` to Harbor kwargs."""
     harbor_class: str
-    """Class in `trialdesignbench.harbor_agents` launched through Harbor's
-    `import_path`: Harbor's adapter for the agent with the instruction kept
-    off exec argv and env."""
+    """Plugin class in `trialdesignbench.harbor_agents` loaded via Harbor's
+    `import_path` to keep instructions off exec arguments and env vars."""
     harbor_name: str
-    """Harbor's name for that adapter, which a trial's `result.json` records
-    (`agent_info.name`); `tdb report` maps it back to `name`."""
+    """Harbor adapter name recorded in `result.json` (`agent_info.name`);
+    `tdb report` maps this back to `name`."""
     setup_hosts: tuple[str, ...] = ()
-    """Hosts Harbor's install step needs; reachable during agent setup only."""
+    """Extra hosts required by Harbor's install step during agent setup only."""
     kwargs: Mapping[str, Any] = field(default_factory=dict)
-    """Closed-book kwargs for Harbor's adapter. Every profile sets Harbor's
-    shared `disable_web_search` and adds what only its CLI understands."""
+    """Closed book kwargs for Harbor's adapter (all set `disable_web_search`)."""
     env: Mapping[str, str] = field(default_factory=dict)
-    """Closed-book variables for the CLI (`agents[].env`)."""
+    """Closed book environment variables for the CLI (`agents[].env`)."""
     disabled_tools: tuple[str, ...] = ()
-    """The CLI's names for the web tools those settings turn off; the
-    grader's trajectory scan flags each of them."""
+    """CLI web tool names disabled by this profile and flagged by the grader."""
     subscription: Subscription | None = None
     verified: bool = False
-    """True when the API and setup hosts were confirmed by the canary and a
-    smoke run."""
+    """True when API and setup hosts passed the canary and a smoke run."""
     note: str = ""
 
     @property
@@ -151,7 +145,7 @@ class AgentProfile:
 
     @property
     def image_label(self) -> str:
-        """Image label recording the pinned version (see the Dockerfile)."""
+        """Docker image label recording the pinned version."""
         return f"{environment.LABEL_PREFIX}.{self.name}-version"
 
 
@@ -171,10 +165,10 @@ AGENTS: tuple[AgentProfile, ...] = (
             kwarg="reasoning_effort",
             levels=("low", "medium", "high", "xhigh", "max"),
             how="`claude --effort <level>`",
-            note="unset, the CLI uses the model's default level (`high` for "
-            "most models). A level the model does not support runs as the "
-            "highest supported level at or below it; a value outside the list "
-            "is ignored with a warning, so it is refused here.",
+            note="When unset, the CLI uses the model default (`high` for most "
+            "models). Unsupported levels fall back to the highest supported "
+            "level at or below the requested one; unknown values are dropped "
+            "with a warning, so `tdb run` rejects them.",
         ),
         harbor_class="ClaudeCode",
         harbor_name="claude-code",
@@ -208,10 +202,9 @@ AGENTS: tuple[AgentProfile, ...] = (
             kwarg="reasoning_effort",
             levels=EFFORT_LEVELS,
             how="`codex -c model_reasoning_effort=<level>`",
-            note="unset, Codex uses its default (`medium`). The value is sent "
-            "to the API as `reasoning.effort`, which enumerates exactly these "
-            "levels; a level the model does not support fails the request "
-            "and the trial.",
+            note="When unset, Codex defaults to `medium`. Sends the value as "
+            "`reasoning.effort` (which defines these seven levels); an "
+            "unsupported level fails the API request and the trial.",
         ),
         harbor_class="Codex",
         harbor_name="codex",
@@ -242,8 +235,8 @@ AGENTS: tuple[AgentProfile, ...] = (
             kwarg="reasoning_effort",
             levels=EFFORT_LEVELS,
             how="`grok --reasoning-effort <level>`",
-            note="unset, grok uses the model's default (`high` on grok-4.x). "
-            "A model accepts only the levels its menu advertises (grok-4.7: "
+            note="When unset, grok uses the model default (`high` on grok-4.x). "
+            "Each model accepts only the levels in its menu (`grok-4.7`: "
             "low, medium, high, xhigh); reasoning cannot be disabled.",
         ),
         harbor_class="GrokBuild",
@@ -266,11 +259,9 @@ AGENTS: tuple[AgentProfile, ...] = (
             kwarg="reasoning_effort",
             levels=EFFORT_LEVELS,
             how="`opencode run --model <provider>/<model>#<level>`",
-            note="unset, OpenCode sends no effort and the provider default "
-            "applies. A level is a variant of the model in the catalog bundled "
-            "with the pinned CLI, and models differ in the variants they "
-            "define; OpenCode fails the run at its first step (`Variant "
-            "unavailable`) for a level the model lacks.",
+            note="When unset, OpenCode sends no effort so the provider default "
+            "applies. Levels map to model variants in the bundled catalog; "
+            "unsupported levels fail at step 1 with `Variant unavailable`.",
             legacy_kwargs=("variant",),
         ),
         harbor_class="OpenCode",
@@ -297,20 +288,19 @@ AGENTS: tuple[AgentProfile, ...] = (
 REFUSED_AGENTS: Mapping[str, str] = {
     "antigravity-sdk": (
         "Harbor's runner enables every Antigravity SDK tool, including "
-        "search_web and read_url_content, and offers no option to disable them"
+        "search_web and read_url_content, and exposes no option to disable them"
     ),
     "antigravity-cli": (
-        "Harbor's adapter rewrites the Antigravity CLI settings on every run "
-        "and offers no option to disable its web search tool"
+        "Harbor's adapter overwrites Antigravity CLI settings on every run "
+        "and exposes no option to disable web search"
     ),
     "kimi-code": (
-        "Harbor records no ATIF trajectory for it, so the grader cannot "
-        "verify closed book and every trial would score 0"
+        "Harbor records no ATIF trajectory, so the grader cannot verify "
+        "closed book execution and every trial scores 0"
     ),
     "muse-code": (
-        "Harbor records no ATIF trajectory for it (every trial would score "
-        "0), it has no documented way to disable its web tools, and Harbor "
-        "cannot pin its version"
+        "Harbor records no ATIF trajectory (every trial scores 0), exposes no "
+        "documented way to disable web tools, and cannot pin the CLI version"
     ),
 }
 
@@ -319,11 +309,12 @@ _BY_HARBOR_NAME: Mapping[str, AgentProfile] = {a.harbor_name: a for a in AGENTS}
 
 
 def supported_names() -> tuple[str, ...]:
+    """Returns the names of all supported agents."""
     return tuple(_BY_NAME)
 
 
 def get_profile(name: str) -> AgentProfile:
-    """The profile for a Harbor agent name, or `AgentError` with the reason."""
+    """Returns the `AgentProfile` for `name`, or raises `AgentError`."""
     if name in _BY_NAME:
         return _BY_NAME[name]
     supported = ", ".join(_BY_NAME)
@@ -336,27 +327,26 @@ def get_profile(name: str) -> AgentProfile:
 
 
 def name_from_harbor(harbor_name: str) -> str:
-    """The agent's name here for the adapter name in a trial's `result.json`.
+    """Maps a Harbor adapter name from `result.json` to its `tdb` agent name.
 
-    Names of no current adapter are returned unchanged: jobs of agents that
-    are not in `AGENTS`, and of adapters an earlier version launched (Harbor's
-    `opencode`, the OpenCode 1.x adapter, which was and is `opencode` here).
+    Returns unrecognized names unchanged (for example, external agents or
+    Harbor's earlier OpenCode 1.x adapter name `opencode`).
     """
     profile = _BY_HARBOR_NAME.get(harbor_name)
     return profile.name if profile is not None else harbor_name
 
 
 def import_path(profile: AgentProfile) -> str:
-    """Harbor `import_path` of the agent class `tdb run` launches.
+    """Returns the Harbor `import_path` for `profile`.
 
-    `tdb run` writes this instead of Harbor's agent `name`: Harbor prefers a
-    valid `name` over `import_path`, which would skip the plugin.
+    `tdb run` specifies `import_path` instead of Harbor's `name` because
+    Harbor resolves a valid `name` first and skips the plugin.
     """
     return f"{HARBOR_PLUGIN_MODULE}:{profile.harbor_class}"
 
 
 def model_provider(profile: AgentProfile, model: str) -> str:
-    """The provider prefix of `model`, which must be one the agent may call."""
+    """Extracts and validates the provider prefix of `model` for `profile`."""
     try:
         prefix, _ = split_model(model)
     except ValueError as exc:
@@ -373,7 +363,7 @@ def model_provider(profile: AgentProfile, model: str) -> str:
 
 
 def api_hosts(profile: AgentProfile, auth: AuthMode, provider: str) -> tuple[str, ...]:
-    """Model API hosts the agent reaches during `agent.run()`."""
+    """Returns the model API hosts allowed during `agent.run()`."""
     if auth == "api":
         return (PROVIDERS[provider].host,)
     if profile.subscription is None:
@@ -382,7 +372,7 @@ def api_hosts(profile: AgentProfile, auth: AuthMode, provider: str) -> tuple[str
 
 
 def hosts_verified(profile: AgentProfile, auth: AuthMode) -> tuple[bool, str]:
-    """Whether the host list for this agent and auth mode was smoke tested."""
+    """Checks whether the allowlist for `profile` and `auth` passed smoke tests."""
     if auth == "subscription" and profile.subscription is not None:
         return profile.subscription.verified, profile.subscription.note
     note = profile.note or (
@@ -392,12 +382,10 @@ def hosts_verified(profile: AgentProfile, auth: AuthMode) -> tuple[bool, str]:
 
 
 def effort_kwargs(profile: AgentProfile, level: str | None) -> dict[str, str]:
-    """Harbor kwargs for a reasoning effort level.
+    """Returns Harbor kwargs for `level`, or an empty dict for the default.
 
-    `None` or `DEFAULT_EFFORT` leave the harness default in place and return
-    no kwargs. Any other level must be one the agent accepts; this check runs
-    before launch because Claude Code silently ignores a level it does not
-    know.
+    Validates `level` before launch because Claude Code drops unknown values
+    with a warning instead of failing.
     """
     if level is None or level == DEFAULT_EFFORT:
         return {}
@@ -410,10 +398,10 @@ def effort_kwargs(profile: AgentProfile, level: str | None) -> dict[str, str]:
 
 
 def effort_from_kwargs(agent: str, kwargs: Mapping[str, Any]) -> str | None:
-    """The reasoning effort level in a Harbor agent config, if one was set.
+    """Extracts the reasoning effort level from recorded Harbor agent kwargs.
 
-    Used by `tdb report` to read the level back from each trial's
-    `result.json`; `None` for the harness default or an unknown agent.
+    Used by `tdb report` when reading each trial's `result.json`. Returns
+    `None` for the harness default or an unknown agent.
     """
     profile = _BY_NAME.get(agent)
     if profile is None:
@@ -426,14 +414,13 @@ def effort_from_kwargs(agent: str, kwargs: Mapping[str, Any]) -> str | None:
 
 @dataclass(frozen=True)
 class AgentAuth:
-    """How a run's host credential reaches the agent: names, never values."""
+    """Credential forwarding configuration for Harbor (variable names only)."""
 
     env: Mapping[str, str] = field(default_factory=dict)
-    """Entries for `agents[].env` that select the credential in Harbor's
-    adapter (subscription modes)."""
+    """Entries for `agents[].env` selecting subscription auth in Harbor."""
     key_name: str | None = None
-    """Host variable for `agents[].model_api_key_name`; `None` leaves the
-    choice to Harbor's mapping for the provider."""
+    """Host variable for `agents[].model_api_key_name`, or `None` to use
+    Harbor's default mapping for the provider."""
 
 
 def resolve_auth(
@@ -442,13 +429,13 @@ def resolve_auth(
     provider: str,
     env: Mapping[str, str],
 ) -> AgentAuth:
-    """Check the host credentials and say how Harbor passes them on.
+    """Validates host credentials and returns how Harbor should forward them.
 
-    Harbor's adapters read API keys and tokens from the host environment
-    themselves; only the names are checked here, and values are never
-    copied into `job.yaml`. For a provider Harbor cannot map
-    (`Provider.harbor_credential`) the key variable is named to Harbor,
-    which then passes that variable and no other.
+    Harbor adapters read API keys and tokens directly from the host
+    environment; this function checks only presence and writes no secret values
+    to `job.yaml`. For providers without a Harbor mapping
+    (`Provider.harbor_credential` is False), sets `key_name` so Harbor passes
+    only that variable.
     """
     if auth == "api":
         spec = PROVIDERS[provider]

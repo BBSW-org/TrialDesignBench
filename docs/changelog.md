@@ -117,6 +117,14 @@
   `Requires-Python: <3.15` until its 1.109.0 release. No code change was
   needed (#186).
 
+### Documentation
+
+- Revise documentation articles, `README.md`, `AGENTS.md`, docstrings, code
+  comments, CLI help text, and console messages to remove LLM writing tics,
+  align with the Google Developer Documentation Style Guide (sentence case
+  headings, active voice, timeless phrasing, and standard US spelling), and
+  reduce excessive hyphenation (#172).
+
 ### Maintenance
 
 - Bump the pinned Harbor to 0.31.0 (was 0.23.0), the version with the

@@ -19,43 +19,43 @@ uv run tdb build \
   <task_id>/
     task.toml
     instruction.md
-    environment/     Empty when a prebuilt image is used and the document has
-                     no figures; otherwise a Dockerfile and images/
+    environment/     Empty when using a prebuilt image and the document has
+                     no figures; otherwise contains a Dockerfile and images/
     tests/
       Dockerfile     FROM <image> + COPY test.sh rubrics.json
       test.sh        Runs `tdb grade`
       rubrics.json   Hidden rubrics
 ```
 
-No `solution/` is generated yet. An oracle solution can be added later so
-Harbor's `oracle` agent can sanity check each task.
+`tdb build` does not generate a `solution/` directory. You can add an oracle
+solution to check tasks with Harbor's `oracle` agent.
 
-## instruction.md
+## Instruction file
 
-The instruction is, in order:
+Each task's `instruction.md` contains these sections in order:
 
-1. the prompt template (the packaged copy of the intake
-   `template_system_prompt.txt`, or `--prompt-template FILE`),
-2. a sandbox note: offline except the model API, R packages preinstalled,
-   `install.packages()` and web access will fail,
-3. the question block as JSON (`{"prompt": [...]}` with nulled outputs),
-4. the required output paths `/app/output.json` and `/app/output.R`,
-5. the source document.
+1. The prompt template (the packaged copy of `template_system_prompt.txt`, or
+   the file passed to `--prompt-template`).
+2. A sandbox note stating that the container is offline except for the model
+   API, R packages are preinstalled, and `install.packages()` and web access
+   fail.
+3. The question block as JSON (`{"prompt": [...]}` with `null` outputs).
+4. The required output paths `/app/output.json` and `/app/output.R`.
+5. The source document.
 
-First-party harnesses expose no system prompt slot, so the template is the
-instruction preamble by design. The instruction never contains rubric text;
-the test suite checks this.
+Because official harnesses expose no system prompt slot, the template serves as
+the instruction preamble. `instruction.md` omits all rubric text, and the test
+suite verifies this.
 
-The instruction has no size limit of its own: a full protocol of several
-hundred kilobytes is expected. `tdb run` delivers it to the agent through an
-uploaded file, because Harbor's own transport (one exec argument or
-environment variable) fails above 128 KiB; see
-[Run](run.md#how-the-instruction-reaches-the-agent). Model context windows
-still apply.
+`tdb build` enforces no size limit on `instruction.md`, so full protocols of
+several hundred kilobytes work as expected. `tdb run` delivers the instruction
+through an uploaded file because Harbor's exec argument and environment
+variable transports fail above 128 KiB (see
+[Run](run.md#instruction-delivery)). Model context windows still apply.
 
 ## Figures
 
-Protocols often state part of the design only in a figure, such as the alpha
+Protocols often state part of the design only in a figure, such as alpha
 passing rules in a multiplicity graph. When `document.md` links to figures
 (see [Dataset](dataset.md#import)), `tdb build` copies them to
 `environment/images/` and writes `environment/Dockerfile`:
@@ -66,70 +66,72 @@ FROM <image>
 COPY --chmod=755 images/ /app/images/
 ```
 
-Harbor builds this thin layer instead of starting the shared image directly, so
-the document's `./images/<file>` links work from `/app`. The sandbox note tells
-the agent to open them. The verifier image and the network canary do not change.
-`metadata.n_figures` records the number of figures; 0 means the agent had text
-only. The model and harness must be able to read image files to use them.
+Harbor builds this thin layer on top of the shared image so `./images/<file>`
+links resolve from `/app`. The sandbox note tells the agent to inspect those
+files. The verifier image and network canary stay unchanged.
+`metadata.n_figures` records the figure count; 0 means the agent receives text
+only. Using the figures requires a model and harness that read image files.
 
-`tdb build` refuses a task when linked figures are missing.
-`--allow-missing-figures` builds it with the figures that are there and lists
-the task under `tasks_missing_figures` in `tdb-build.json`.
+`tdb build` rejects a task if any linked figure is missing. Pass
+`--allow-missing-figures` to build with the available figures and record the
+task under `tasks_missing_figures` in `tdb-build.json`.
 
-Results of tasks built with figures are not comparable with results of the same
-tasks built without them.
+Do not compare scores from tasks built with figures against scores from the
+same tasks built without figures.
 
-## task.toml
+## Task configuration
 
-- `[task] name = "trialdesignbench/<task_id>"`, version = dataset version.
-- `[metadata]`: trial id, task type, question counts, design elements, dataset
-  version and digest, template hash, grader source.
-- `[agent] timeout_sec = 3600`, `user = "agent"`, `network_mode =
-  "allowlist"`, and `allowed_hosts = []` marked `# tdb:agent-allowed-hosts`:
-  the allowlist during `agent.run()`, filled by `tdb run` with the model API
-  hosts.
+Each task's `task.toml` defines these tables:
+
+- `[task]`: `name = "trialdesignbench/<task_id>"` and `version` set to the
+  dataset version.
+- `[metadata]`: trial ID, task type, question counts, design elements, dataset
+  version and digest, template hash, and grader source.
+- `[agent]`: `timeout_sec = 3600`, `user = "agent"`, `network_mode =
+  "allowlist"`, and `allowed_hosts = []` marked `# tdb:agent-allowed-hosts`.
+  `tdb run` fills this allowlist with model API hosts for `agent.run()`.
 - `[environment]`: `docker_image` (omitted when the task has figures or in
-  Dockerfile mode), `skills_dir = "/skills"`, cpus and memory,
-  `network_mode = "allowlist"`, and `allowed_hosts = []` marked
-  `# tdb:environment-allowed-hosts`: the baseline during agent setup, filled
-  by `tdb run` with the model API hosts plus any install hosts (see
+  Dockerfile mode), `skills_dir = "/skills"`, CPUs and memory, `network_mode =
+  "allowlist"`, and `allowed_hosts = []` marked
+  `# tdb:environment-allowed-hosts`. `tdb run` fills this baseline allowlist
+  with model API hosts plus any setup install hosts (see
   [Run](run.md#network-allowlists)).
-- `[verifier] environment_mode = "separate"`, `timeout_sec = 1800`.
-- `[verifier.env]`: `TDB_JUDGE_MODEL` and the key of the judge model's
-  provider as `"${...}"` (`ANTHROPIC_API_KEY` for the default
-  `anthropic/` judge model; see [Judge](judge.md#authentication)).
-- `[verifier.environment]`: `network_mode = "allowlist"` with only the judge
-  provider's API host.
-- `artifacts = ["/app/output.json", "/app/output.R", "/logs/agent/trajectory.json"]`.
+- `[verifier]`: `environment_mode = "separate"` and `timeout_sec = 1800`.
+- `[verifier.env]`: `TDB_JUDGE_MODEL` and the judge provider's API key variable
+  as `"${...}"` (`ANTHROPIC_API_KEY` for the default `anthropic/` judge model;
+  see [Judge](judge.md#authentication)).
+- `[verifier.environment]`: `network_mode = "allowlist"` allowing only the
+  judge provider's API host.
+- `artifacts`: `["/app/output.json", "/app/output.R", "/logs/agent/trajectory.json"]`.
 
-!!! note "Why the verifier image is built from `tests/Dockerfile`"
+!!! note "Why the verifier image builds from `tests/Dockerfile`"
 
-    For separate verifiers Harbor does not upload `tests/` at runtime; the
-    verifier image must already contain `/tests/test.sh`. A prebuilt
-    `[verifier.environment] docker_image` would therefore start without the
-    rubrics. Instead, `tests/Dockerfile` is `FROM` the same shared image and
-    copies `test.sh` and `rubrics.json` in. The base image is recorded as
-    `metadata.verifier_base_image`.
+    Harbor does not upload `tests/` at runtime for separate verifiers, so the
+    verifier image must already contain `/tests/test.sh`. Starting directly from
+    a prebuilt `[verifier.environment] docker_image` would omit the rubrics.
+    Instead, `tests/Dockerfile` starts `FROM` the shared image and copies
+    `test.sh` and `rubrics.json` into it. `metadata.verifier_base_image`
+    records the base image reference.
 
 ## Grader source
 
-`--grader-source` controls how `test.sh` gets the grader:
+`--grader-source` sets how `test.sh` obtains the grader:
 
 | Value | Behavior |
 | --- | --- |
-| `image` (default) | runs the grader preinstalled in the image; fails if its version differs from the task's |
-| `pypi` | `uvx --from trialdesignbench[judge]==<version> tdb grade ...`; adds PyPI hosts to the verifier allowlist |
-| `editable` | copies this package's source into `tests/grader/` for local development |
+| `image` (default) | Runs the grader preinstalled in the image; fails if its version differs from the task version |
+| `pypi` | Runs `uvx --from trialdesignbench[judge]==<version> tdb grade ...` and adds PyPI hosts to the verifier allowlist |
+| `editable` | Copies this package's source into `tests/grader/` for local development |
 
 ## Dockerfile mode
 
-`--dockerfile` copies the environment Dockerfile and its build context into
-`environment/` (and into `tests/` for the verifier) instead of setting
+Pass `--dockerfile` to copy the environment Dockerfile and build context into
+`environment/` (and into `tests/` for the verifier) instead of referencing
 `docker_image`, so Harbor builds the image itself.
 
 ## Missing documents
 
-`tdb build` refuses tasks without a source document. `--allow-missing-document`
-builds them anyway with a visible placeholder and `metadata.document_missing =
-true`. Use it for pipeline smoke tests only; such tasks are not valid for
-evaluation.
+`tdb build` rejects tasks without a source document. Pass
+`--allow-missing-document` to build them with a visible placeholder and
+`metadata.document_missing = true`. Use this flag for pipeline smoke tests
+only; tasks without documents are invalid for evaluation.

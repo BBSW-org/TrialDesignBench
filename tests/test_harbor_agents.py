@@ -154,8 +154,8 @@ def run(agent: Any, instruction: str, env: FakeEnvironment) -> None:
     """Run the agent the way a Harbor trial does under an allowlist."""
 
     async def trial() -> None:
-        # Harbor applies its own rule for restricted networks before a run;
-        # the profiles' explicit `disable_web_search` leaves it nothing to do.
+        # Harbor applies its restricted-network default before a run;
+        # each profile already sets `disable_web_search` explicitly.
         await agent.set_web_tools_disabled(True, env)
         await agent.run(instruction, env, context=None)
 
@@ -193,8 +193,7 @@ def test_instruction_stays_off_argv_and_env(
 
 @pytest.mark.parametrize("name", ["claude-code", "codex", "opencode"])
 def test_harbor_file_transport_passes_through(name: str, tmp_path: Path) -> None:
-    """Harbor's own transport is left alone: the CLI reads its stdin from the
-    file Harbor uploaded, and the plugin uploads nothing."""
+    """Leaves Harbor's file transport untouched without re-uploading."""
     instruction = "Reply with OK.\n"
     env = FakeEnvironment()
     run(make_agent(agents.get_profile(name), tmp_path), instruction, env)
@@ -225,7 +224,7 @@ def written_opencode_config(env: FakeEnvironment) -> dict[str, Any]:
 
 
 def test_closed_book_settings_reach_the_cli(tmp_path: Path) -> None:
-    """The profiles' closed-book kwargs become what each CLI understands."""
+    """Checks that each profile's closed book kwargs reach the CLI command."""
     envs = {}
     for profile in agents.AGENTS:
         envs[profile.name] = env = FakeEnvironment()

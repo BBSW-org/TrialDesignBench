@@ -27,16 +27,19 @@ def build(
     platform: Annotated[
         list[str] | None,
         typer.Option(
-            "--platform", help="e.g. linux/amd64 (repeat for multi-arch buildx)."
+            "--platform",
+            help="Target platform, such as linux/amd64 (repeat for multiarch buildx).",
         ),
     ] = None,
     push: Annotated[
-        bool, typer.Option("--push", help="Push (multi-arch buildx only).")
+        bool, typer.Option("--push", help="Push image (multiarch buildx only).")
     ] = False,
     tdb_source: Annotated[
         str, typer.Option("--tdb-source", help="auto, local (build wheel), or pypi.")
     ] = "auto",
-    no_cache: Annotated[bool, typer.Option("--no-cache")] = False,
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Build without Docker layer cache.")
+    ] = False,
     context: Annotated[
         Path | None,
         typer.Option(
@@ -44,10 +47,11 @@ def build(
         ),
     ] = None,
     dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Stage and print only.")
+        bool,
+        typer.Option("--dry-run", help="Stage context and print build command only."),
     ] = False,
 ) -> None:
-    """Build the shared agent/verifier image with the pinned versions."""
+    """Build the shared agent and verifier image with pinned versions."""
     image = tag or environment.default_image()
     tmp = None
     if context is None:
@@ -89,13 +93,15 @@ def check(
         ),
     ] = None,
     auth: Annotated[str, typer.Option("--auth", help="api or subscription.")] = "api",
-    jobs_dir: Annotated[Path, typer.Option("--jobs-dir")] = Path("jobs"),
+    jobs_dir: Annotated[
+        Path, typer.Option("--jobs-dir", help="Directory for Harbor job outputs.")
+    ] = Path("jobs"),
 ) -> None:
-    """Check the image's R packages and tools, and optionally the network canary.
+    """Check the image's R packages and tools, and optionally run the network canary.
 
-    The canary runs with Harbor's `oracle` agent and probes both network
-    phases: agent setup (model API and install hosts) and the agent run
-    (model API hosts only).
+    The canary runs with Harbor's `oracle` agent and tests both network phases:
+    agent setup (model API and install hosts) and agent execution (model API
+    hosts only).
     """
     image = tag or environment.default_image()
     host_warning = environment.docker_host_warning()
@@ -146,10 +152,10 @@ def check(
         console.print(f"command: {escape(shlex.join(cmd))}")
         subprocess.run(cmd, check=False)
         job_dir = jobs_dir.resolve() / job_name
-        verdicts = sorted(job_dir.glob("*/verifier/canary.json"))
-        if not verdicts:
-            fail(f"canary produced no verdict in {job_dir}")
-        data = json.loads(verdicts[-1].read_text())
+        results = sorted(job_dir.glob("*/verifier/canary.json"))
+        if not results:
+            fail(f"canary produced no result in {job_dir}")
+        data = json.loads(results[-1].read_text())
         console.print_json(data=data)
         if data.get("reasons"):
             fail("network canary FAILED: " + "; ".join(data["reasons"]))

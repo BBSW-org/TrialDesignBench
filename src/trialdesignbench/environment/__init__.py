@@ -1,9 +1,9 @@
 """Shared, pinned Docker image for agent and verifier environments.
 
-The pins below are the single source of truth: `tdb env build` passes them to
-the Dockerfile as build arguments and records them as image labels, and
-`tdb run` refuses agent versions that differ from these pins. Which agents
-use which pin is recorded in `trialdesignbench.agents`.
+`PINS` defines all pinned versions: `tdb env build` passes them to the
+Dockerfile as build arguments and records them as image labels, and `tdb run`
+rejects agent versions that differ from these pins. `trialdesignbench.agents`
+maps each agent to its pin field.
 """
 
 from __future__ import annotations
@@ -85,12 +85,11 @@ def _source_root() -> Path | None:
 
 
 def stage_context(dest: Path, *, tdb_source: str = "auto") -> dict[str, str]:
-    """Write a complete Docker build context to `dest`.
+    """Writes a Docker build context to `dest` and returns staging metadata.
 
-    `tdb_source` controls how the grader package gets into the image:
-    `local` builds a wheel from this source checkout, `pypi` installs the
-    pinned release, `auto` picks `local` when a checkout is available.
-    Returns a description of what was staged.
+    `tdb_source` selects how the grader package enters the image: `local`
+    builds a wheel from the current checkout, `pypi` installs the published
+    release, and `auto` chooses `local` inside a source checkout.
     """
     dest.mkdir(parents=True, exist_ok=True)
     pkg = files(__package__)
@@ -151,7 +150,8 @@ def build_command(
     push: bool = False,
     no_cache: bool = False,
 ) -> list[str]:
-    """`docker build` for the native platform, `docker buildx build` otherwise."""
+    """Returns a `docker build` command (or `docker buildx build` when platforms
+    are given)."""
     args = [f"--build-arg={k}={v}" for k, v in PINS.build_args().items()]
     args.append(f"--build-arg=TDB_VERSION={package_version()}")
     if no_cache:
@@ -186,7 +186,7 @@ def check_command(tag: str) -> list[str]:
 
 
 def docker_host_warning() -> str | None:
-    """Explain when the Docker host cannot enforce Harbor's allowlist policy."""
+    """Returns a warning if the Docker host may not support Harbor allowlists."""
     try:
         info = subprocess.run(
             ["docker", "info", "--format", "{{.OperatingSystem}}|{{.KernelVersion}}"],

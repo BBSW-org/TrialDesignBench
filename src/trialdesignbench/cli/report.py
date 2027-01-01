@@ -20,18 +20,25 @@ from trialdesignbench.report import (
 def report(
     sources: Annotated[
         list[Path],
-        typer.Argument(help="Harbor job dirs and/or dirs of <task_id>/grade.json."),
+        typer.Argument(
+            help="Harbor job directories or standalone <task_id>/grade.json "
+            "directories."
+        ),
     ],
     out: Annotated[
-        Path | None, typer.Option("--out", "-o", help="Write report JSON here.")
+        Path | None, typer.Option("--out", "-o", help="Path to write the JSON report.")
     ] = None,
     fmt: Annotated[str, typer.Option("--format", help="table, json, or md.")] = "table",
     threshold: Annotated[
-        float, typer.Option("--threshold", help="Pass threshold for all-attempts pass.")
+        float,
+        typer.Option(
+            "--threshold",
+            help="Minimum score required for all attempts on a task to pass.",
+        ),
     ] = DEFAULT_THRESHOLD,
     task_ids: Annotated[
         list[str] | None,
-        typer.Option("--task-ids", help="Expected tasks (missing ones count as 0)."),
+        typer.Option("--task-ids", help="Expected task IDs (missing ones count as 0)."),
     ] = None,
 ) -> None:
     """Aggregate graded trials into a report and leaderboard."""

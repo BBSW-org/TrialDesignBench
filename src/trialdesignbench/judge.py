@@ -1,36 +1,33 @@
-"""Rubric judges.
+"""Rubric judges that evaluate agent answers against hidden criteria.
 
-A judge maps (question, criteria, agent artifacts) to one verdict per
-criterion. Judges never see other questions' rubrics. The API judges share
-one prompt, response contract, voting, retry, and logging scheme
-(`ApiJudge`) and differ only in the provider API they call. `FakeJudge`
-gives deterministic verdicts for tests and dry runs.
+Each judge maps `(question, criteria, artifacts)` to one verdict per criterion
+without accessing other questions' rubrics. API judges subclass `ApiJudge` to
+share the prompt, structured response schema, majority voting, retry backoff,
+and logging, differing only in the provider API call. `FakeJudge` returns
+deterministic verdicts for tests and dry runs.
 
-## Naming rule
+## Naming convention
 
-One rule names everything about a judge: the model provider it calls, by the
-provider's identifier in `trialdesignbench.providers.PROVIDERS` (the same
-`<provider>/` prefix `tdb run --model` uses). For a provider `p`:
+Every judge is named after its model provider in
+`trialdesignbench.providers.PROVIDERS` (the `<provider>/` prefix used by
+`tdb run --model`). For a provider `p`:
 
-- the judge model is `p/<model>`, for example `anthropic/claude-opus-5-6`
-  (`tdb build --judge-model`, `TDB_JUDGE_MODEL`, `tdb grade --judge-model`);
-- the backend name is `p` (`tdb grade --judge`, `JudgeInfo.name`);
-- the class is `judge_class_name(p)`: `p` in PascalCase plus `Judge`, each
-  hyphen-separated segment capitalized (`AnthropicJudge`, `OpenaiJudge`,
-  `XaiJudge`, `OpencodeGoJudge`);
-- the provider's official SDK, when the judge uses one, is the optional
-  extra `judge-p` (`trialdesignbench[judge-anthropic]`); `judge` installs
-  them all;
-- the API key variable and the egress host are the provider's.
+- Judge model: `p/<model>`, such as `anthropic/claude-opus-5-6`
+  (`tdb build --judge-model`, `TDB_JUDGE_MODEL`, `tdb grade --judge-model`).
+- Backend name: `p` (`tdb grade --judge`, `JudgeInfo.name`).
+- Class name: `judge_class_name(p)` capitalizes each segment separated by
+  hyphens and appends `Judge` (`AnthropicJudge`, `OpenaiJudge`, `XaiJudge`,
+  `OpencodeGoJudge`).
+- SDK extra: `judge-p` (`trialdesignbench[judge-anthropic]`); `judge` installs
+  all SDK extras.
+- Credentials and network host: inherited from `PROVIDERS[p]`.
 
-The judge model therefore selects the backend (`judge_backend`), and `tdb
-build` records it per task so the verifier receives exactly the API key and
-egress its judge needs. The tests enforce the rule for every judge in
-`API_JUDGES`; a new judge is an `ApiJudge` subclass named by the rule, with
-its `JudgeBackend`, added to that tuple.
+`judge_backend()` maps a judge model string to its backend so `tdb build`
+writes the matching API key variable and egress host into each task. Tests
+enforce this convention for every class in `API_JUDGES`.
 
-SDKs are imported lazily, so the core package and conversion-only workflows
-never need them; the OpenCode Go judge uses the standard library.
+Provider SDKs are imported lazily so core and dataset commands do not require
+them. `OpencodeGoJudge` uses only the Python standard library.
 """
 
 from __future__ import annotations
@@ -66,31 +63,31 @@ JUDGE_MODEL_ENV = "TDB_JUDGE_MODEL"
 
 
 def judge_class_name(provider: str) -> str:
-    """The class name the naming rule gives the judge of a provider.
+    """Returns the expected judge class name for `provider`.
 
-    Each hyphen-separated segment of the provider name is capitalized:
-    `opencode-go` names `OpencodeGoJudge`.
+    Capitalizes each segment separated by hyphens and appends `Judge`
+    (for example, `opencode-go` maps to `OpencodeGoJudge`).
     """
     return "".join(part.capitalize() for part in provider.split("-")) + "Judge"
 
 
 @dataclass(frozen=True)
 class JudgeBackend:
-    """A model provider the rubric judge can call, with the judge's defaults.
+    """Provider configuration and default model for one rubric judge.
 
     `tdb build` writes `key_env` as `"${key_env}"` into `[verifier.env]` and
-    `api_host` into the verifier allowlist; `tdb run` checks the key exists.
+    `api_host` into the verifier allowlist; `tdb run` checks that `key_env` is
+    set in the host environment.
     """
 
     provider: Provider
-    """The provider that names the judge and supplies its key and host."""
+    """Model provider supplying the judge name, API key variable, and host."""
     default_model: str
-    """`<provider>/<model>` used when neither `--judge-model` nor
-    `TDB_JUDGE_MODEL` is set."""
+    """Default `<provider>/<model>` used when `--judge-model` and
+    `TDB_JUDGE_MODEL` are unset."""
     sdk: str | None = None
-    """Distribution name of the provider's official SDK the judge uses,
-    installed by the extra `judge-<provider>`; `None` for the standard
-    library."""
+    """Official SDK distribution name installed by `judge-<provider>`, or None
+    when using the standard library."""
 
     def __post_init__(self) -> None:
         if split_model(self.default_model)[0] != self.name:
@@ -100,34 +97,34 @@ class JudgeBackend:
 
     @property
     def name(self) -> str:
-        """Backend name: `JudgeInfo.name`, and a `tdb grade --judge` value."""
+        """Backend name (`JudgeInfo.name` and `--judge` option value)."""
         return self.provider.name
 
     @property
     def key_env(self) -> str:
-        """Host variable holding the API key."""
+        """Host environment variable containing the API key."""
         return self.provider.key_env
 
     @property
     def api_host(self) -> str:
-        """Hostname the judge reaches (exact, for the verifier allowlist)."""
+        """Exact API hostname allowed in the verifier egress policy."""
         return self.provider.host
 
     @property
     def extra(self) -> str | None:
-        """Optional extra installing the SDK, `None` when none is needed."""
+        """Optional dependency extra installing the SDK, or None if not needed."""
         return None if self.sdk is None else f"judge-{self.name}"
 
     def model_id(self, model: str) -> str:
-        """`model` without the `<provider>/` prefix, as the API expects."""
+        """Strips the `<provider>/` prefix from `model` for API requests."""
         return model.removeprefix(f"{self.name}/")
 
 
 def judge_backend(model: str) -> JudgeBackend:
-    """The backend a `<provider>/<model>` judge model string selects.
+    """Returns the `JudgeBackend` selected by `<provider>/<model>`.
 
-    A string without a provider, or with a provider that has no judge, is a
-    `ValueError`, so a typo never sends the model to the wrong API.
+    Raises `ValueError` if `model` lacks a provider prefix or names a provider
+    without a registered judge.
     """
     judges = ", ".join(JUDGE_BACKENDS)
     try:
@@ -352,16 +349,15 @@ def error_results(
     criteria: Sequence[tuple[Rubric, Criterion]],
     message: str,
 ) -> list[CriterionResult]:
-    """Mark every criterion of a question as `error`."""
+    """Marks every criterion of `question` as `error` with `message`."""
     return [_result(question, r, c, "error", message) for r, c in criteria]
 
 
 class FakeJudge:
-    """Deterministic judge for tests.
+    """Deterministic judge for tests and dry runs.
 
-    `verdicts` maps criterion ids to verdicts; `rule` computes a verdict from
-    (criterion, artifacts) for anything not in the mapping; otherwise
-    `default` is used.
+    Looks up each criterion ID in `verdicts`, falls back to `rule(criterion,
+    artifacts)` if provided, and otherwise returns `default`.
     """
 
     def __init__(
@@ -420,10 +416,10 @@ class _Retryable(Exception):
 
 
 def _parse_results(text: str, ids: Sequence[str]) -> dict[str, dict[str, str]]:
-    """Validate a judge's JSON reply: exactly one verdict per criterion id.
+    """Validates a judge's JSON response against the expected criterion IDs.
 
-    Every defect is `_Retryable`: structured output occasionally returns
-    malformed or incomplete JSON that a retry fixes.
+    Raises `_Retryable` on any defect so malformed or incomplete structured
+    outputs trigger a retry.
     """
     try:
         items = json.loads(text)["results"]
@@ -453,19 +449,19 @@ def _parse_results(text: str, ids: Sequence[str]) -> dict[str, dict[str, str]]:
 
 
 def supports_temperature(model: str) -> bool:
-    """Whether the Anthropic judge should send an explicit temperature.
+    """Checks whether `AnthropicJudge` sends an explicit temperature for `model`.
 
-    Accepts the model id with or without its `anthropic/` prefix.
+    Accepts the model ID with or without its `anthropic/` prefix.
     """
     return not model.rpartition("/")[2].startswith(_NO_SAMPLING_PREFIXES)
 
 
-# Responses of the two OpenAI wire protocols, as plain dicts: the OpenAI judge
-# dumps its SDK objects, the OpenCode Go judge reads the JSON directly.
+# Helpers for the two OpenAI wire protocols on plain dicts: OpenaiJudge dumps
+# its SDK response objects, and OpencodeGoJudge parses HTTP JSON directly.
 
 
 def _chat_completion_text(payload: Mapping[str, Any]) -> str:
-    """Message text of a Chat Completions response, or why it is unusable."""
+    """Extracts message text from a Chat Completions payload."""
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
         raise _Retryable("judge response has no choices")
@@ -482,7 +478,7 @@ def _chat_completion_text(payload: Mapping[str, Any]) -> str:
 
 
 def _response_text(payload: Mapping[str, Any]) -> str:
-    """Message text of a Responses API response, or why it is unusable."""
+    """Extracts message text from a Responses API payload."""
     status = payload.get("status")
     if status != "completed":
         detail = (payload.get("incomplete_details") or {}).get("reason") or (
@@ -508,17 +504,17 @@ def _response_text(payload: Mapping[str, Any]) -> str:
 
 
 class ApiJudge(ABC):
-    """Shared behavior of judges that call a model API.
+    """Base class for judges backed by a model API.
 
-    All criteria of one question are batched into a single call. With
-    `votes > 1`, the call is repeated and verdicts are majority-voted.
-    Transient failures (`_Retryable`) are retried with exponential backoff;
-    a call that still fails, or any other error, marks every criterion of
-    the question `error`. Every attempt is recorded in the question's judge
+    Evaluates all criteria for one question in a single API call. When
+    `votes > 1`, repeats the call and combines verdicts by majority vote.
+    Retries transient errors (`_Retryable`) with exponential backoff; if
+    retries are exhausted or a nonretryable error occurs, marks all criteria
+    for the question `error`. Records every attempt in the question's judge
     log.
 
-    Subclasses set `backend`, build the API request in `_request`, and make
-    one call in `_call_once`.
+    Subclasses set `backend`, implement `_request` to build the logged payload,
+    and implement `_call_once` to execute one API call.
     """
 
     backend: ClassVar[JudgeBackend]
@@ -799,12 +795,10 @@ class AnthropicJudge(ApiJudge):
 class OpenaiJudge(ApiJudge):
     """Judge backed by the OpenAI Responses API with structured JSON output.
 
-    Needs the `openai` package (`trialdesignbench[judge-openai]`). Judge
-    models are `openai/<id>`. The request asks for strict JSON schema output
-    and `store=false`, so OpenAI keeps no copy of the exchange; no sampling
-    parameters are sent, because reasoning models reject them and the others
-    then use the API defaults. `max_output_tokens` bounds reasoning and
-    answer tokens together.
+    Requires `openai` (`trialdesignbench[judge-openai]`) and `openai/<id>`
+    models. Sets `store=false` so OpenAI does not retain requests, and omits
+    sampling parameters because reasoning models reject them.
+    `max_output_tokens` covers reasoning and answer tokens together.
     """
 
     backend = JudgeBackend(PROVIDERS["openai"], "openai/gpt-6.3-astra", sdk="openai")
@@ -906,14 +900,13 @@ _GRPC_RETRYABLE = (
 
 
 class XaiJudge(ApiJudge):
-    """Judge backed by the xAI API through the official `xai-sdk`.
+    """Judge backed by the xAI gRPC API through `xai-sdk`.
 
-    Needs the `xai-sdk` package (`trialdesignbench[judge-xai]`). Judge models
-    are `xai/<id>`. The SDK speaks gRPC to `api.x.ai` on port 443, the
-    provider's API host, so the verifier allowlist is the same as for its
-    REST API. Structured output is requested with the result JSON schema as
-    the response format; no sampling parameters are sent. The SDK's own
-    transport retries are off so that every attempt is recorded here.
+    Requires `xai-sdk` (`trialdesignbench[judge-xai]`) and `xai/<id>` models.
+    Connects over gRPC to `api.x.ai:443` (matching the REST API hostname for
+    the verifier allowlist), requests JSON schema output without sampling
+    parameters, and disables SDK transport retries so every attempt appears in
+    the judge log.
     """
 
     backend = JudgeBackend(PROVIDERS["xai"], "xai/grok-4.7", sdk="xai-sdk")
@@ -957,7 +950,7 @@ class XaiJudge(ApiJudge):
         criteria: Sequence[tuple[Rubric, Criterion]],
         artifacts: JudgeArtifacts,
     ) -> dict[str, Any]:
-        """SDK-independent request; `_call_once` turns it into protobuf."""
+        """Builds a plain dict request converted to protobuf in `_call_once`."""
         ids = [c.criterion_id for _, c in criteria]
         return {
             "model": self.model_id,
@@ -1013,34 +1006,23 @@ GoProtocol = Literal["chat", "responses"]
 
 
 class OpencodeGoJudge(ApiJudge):
-    """Judge backed by the OpenCode Go gateway, an OpenAI-compatible API.
+    """Judge backed by the OpenCode Go gateway (OpenAI compatible API).
 
-    Same prompt, response contract, voting, and retries as the other judges,
-    with the standard library only. Judge models are `opencode-go/<id>` for
-    the ids in the gateway's model list.
+    Uses only the Python standard library and accepts `opencode-go/<id>` models
+    from the gateway catalog. Defaults to Chat Completions and switches once to
+    Responses if the gateway returns `ModelProtocolUnsupported`. Sends a stable
+    `x-opencode-session` header and a `trialdesignbench/<version>` user agent
+    because the gateway blocks default HTTP library user agents.
 
-    The gateway lists every model with its native API (Chat Completions for
-    most, the Responses API for the GPT, Grok, and Muse families) and serves
-    each text model over the other one as well, so the judge sends Chat
-    Completions. Should the gateway refuse a model in one protocol with
-    `ModelProtocolUnsupported`, as it once did outside a model's native API,
-    the judge switches to the other protocol once per instance. Every request
-    carries a stable `x-opencode-session` header, which the gateway requires,
-    and a `trialdesignbench/<version>` user agent, because generic
-    HTTP-library user agents are blocked.
-
-    Some Go models train on request data (for example
-    `beam-contributor`), and the gateway refuses them with HTTP 400
-    unless a workspace privacy setting allows such endpoints. A judge sends
-    the hidden rubrics, so that setting must stay off; the default
-    `opencode-go/grok-4.7` is served without it, and a refused model fails
-    every criterion of the question loudly instead of leaking rubrics.
+    Some OpenCode Go models (such as `beam-contributor`) train on request data
+    and fail with HTTP 400 unless workspace privacy settings permit training
+    endpoints. Keep that setting disabled because the judge sends hidden
+    rubrics, and use models served without it such as `opencode-go/grok-4.7`.
     """
 
     backend = JudgeBackend(PROVIDERS["opencode-go"], "opencode-go/grok-4.7")
     base_url = "https://opencode.ai/inference/go/openai/v1"
-    """OpenAI-compatible base URL of the gateway, from its model list
-    (`https://opencode.ai/inference/go/v1/models`, `api.*.base_url`)."""
+    """Base URL of the OpenCode Go OpenAI compatible endpoint."""
 
     def __init__(
         self,
@@ -1071,7 +1053,7 @@ class OpencodeGoJudge(ApiJudge):
         criteria: Sequence[tuple[Rubric, Criterion]],
         artifacts: JudgeArtifacts,
     ) -> dict[str, Any]:
-        """Protocol-independent request; `_body` renders it for the wire."""
+        """Builds a shared request payload serialized by `_body`."""
         ids = [c.criterion_id for _, c in criteria]
         return {
             "model": self.model_id,
@@ -1189,12 +1171,11 @@ JUDGE_BACKENDS: Mapping[str, JudgeBackend] = {
 def make_judge(
     model: str | None = None, *, backend: str | None = None, votes: int = 1
 ) -> ApiJudge:
-    """The API judge for a model string.
+    """Instantiates the `ApiJudge` matching `model` or `backend`.
 
-    `model` defaults to `TDB_JUDGE_MODEL`, then to the backend's default.
-    `backend` names the judge explicitly (`tdb grade --judge`); the model
-    must then belong to it. Unknown backends and mismatches are a
-    `ValueError`.
+    Defaults `model` to `TDB_JUDGE_MODEL` and then the backend's default. If
+    `backend` is provided, `model` must belong to that backend. Raises
+    `ValueError` on unknown backends or mismatched providers.
     """
     model = model or os.environ.get(JUDGE_MODEL_ENV)
     if backend is None:

@@ -1,9 +1,8 @@
-"""Versioned data models shared by every TrialDesignBench stage.
+"""Versioned data models shared across all TrialDesignBench stages.
 
-All models are frozen and reject unknown fields, so a file written by one
-version of the package is either read back exactly or rejected loudly.
-Each model carries a `schema_version` so on-disk artifacts are
-self-describing.
+All models are frozen and reject unknown fields so serialized artifacts either
+validate cleanly or fail with an explicit error. Each model includes a
+`schema_version` field.
 """
 
 from __future__ import annotations
@@ -16,20 +15,18 @@ from pydantic import BaseModel, ConfigDict, Field
 SCHEMA_VERSION = "2"
 
 TaskType = Literal["reproduction"]
-"""Kind of benchmark task. Only reproduction exists today; design generation
-(Task 2) will extend this literal."""
+"""Benchmark task type."""
 
 QuestionType = Literal["extraction_only", "derivation_required"]
 Importance = Literal["High", "Medium", "Low"]
 ScoringKind = Literal["Add", "Deduct"]
-"""How a criterion is scored. `Add` is a requirement: the answer earns the
-criterion's weight when it satisfies it. `Deduct` is an error: the answer
-loses the weight when it commits it."""
+"""Scoring kind for a criterion. `Add` is a requirement whose weight is earned
+on `pass`. `Deduct` is a specific error whose weight is subtracted on `fail`."""
 Verdict = Literal["pass", "fail", "unclear", "error"]
-"""Outcome of one criterion, from the answer's side whatever the kind:
-`pass` is a satisfied requirement or an error the answer does not commit,
-`fail` an unsatisfied requirement or an error it commits. `unclear` changes
-no score and `error` means the judge could not decide."""
+"""Verdict for one criterion from the answer's perspective: `pass` is a
+satisfied requirement or an absent penalty error; `fail` is an unsatisfied
+requirement or a committed penalty error. `unclear` leaves scores unchanged,
+and `error` indicates a failed judge call."""
 CheckStatus = Literal["pass", "fail", "error"]
 QuestionStatus = Literal["scored", "unscorable", "error"]
 GradeStatus = Literal["ok", "zeroed", "error"]
@@ -61,18 +58,18 @@ class SubmissionSource(_Model):
 
 
 class DocumentRef(_Model):
-    """Reference to the agent-visible source document (protocol or SAP)."""
+    """Reference to the source document (protocol or SAP) visible to agents."""
 
     schema_version: str = SCHEMA_VERSION
     path: str = "document.md"
     sha256: str
     source: str | None = Field(
-        default=None, description="Where the document text came from."
+        default=None, description="Provenance note for the source document."
     )
 
 
 class Question(_Model):
-    """One evaluation question. The agent sees `skeleton()` only."""
+    """One evaluation question; agents receive only `skeleton()`."""
 
     schema_version: str = SCHEMA_VERSION
     id: str
@@ -82,11 +79,8 @@ class Question(_Model):
     question_type: QuestionType
 
     def skeleton(self) -> dict[str, Any]:
-        """Agent-visible prompt entry with every answer field nulled.
-
-        Mirrors `extract_prompts.py` from the intake tooling so the agent
-        contract matches what reviewers curated.
-        """
+        """Returns the prompt entry visible to agents with all answer fields
+        set to `None`."""
         output: dict[str, Any]
         if self.question_type == "derivation_required":
             output = {
@@ -114,7 +108,7 @@ class Question(_Model):
 
 
 class TaskRecord(_Model):
-    """Agent-visible task definition (`<task_id>/task.json`)."""
+    """Task definition visible to agents (`<task_id>/task.json`)."""
 
     schema_version: str = SCHEMA_VERSION
     id: str
@@ -126,8 +120,8 @@ class TaskRecord(_Model):
         default=None,
         description=(
             "Whether the source document is publicly indexed (journal "
-            "supplement, registry). None means unknown. Used to split results "
-            "by training-data exposure."
+            "supplement or registry). None means unknown. Used to split "
+            "results by training data exposure."
         ),
     )
     questions: tuple[Question, ...]
@@ -168,7 +162,7 @@ class QuestionRubrics(_Model):
 
 
 class RubricSet(_Model):
-    """Hidden grading spec (`rubrics.json`). Never shown to the agent."""
+    """Hidden grading specification (`rubrics.json`) omitted from agent containers."""
 
     schema_version: str = SCHEMA_VERSION
     task_id: str
@@ -191,7 +185,7 @@ class DatasetManifest(_Model):
     dataset_version: str
     package_version: str
     created_at: datetime
-    digest: str = Field(description="sha256 over the sorted task digests.")
+    digest: str = Field(description="SHA-256 digest over the sorted task digests.")
     tasks: tuple[DatasetTaskEntry, ...]
 
 
@@ -201,7 +195,7 @@ class DatasetManifest(_Model):
 
 
 class Submission(_Model):
-    """Artifacts found in a submission directory."""
+    """Artifacts discovered in a submission directory."""
 
     schema_version: str = SCHEMA_VERSION
     directory: str
@@ -212,14 +206,14 @@ class Submission(_Model):
 
 
 class CheckResult(_Model):
-    """One deterministic check. `error` means the check could not run."""
+    """Result of one deterministic check (`error` means the check could not run)."""
 
     schema_version: str = SCHEMA_VERSION
     name: str
     status: CheckStatus
     message: str
     blocking: bool = Field(
-        description="Whether a non-pass status zeroes the task reward."
+        description="Whether a status other than pass sets the task reward to 0."
     )
     details: dict[str, Any] = Field(default_factory=dict)
 
@@ -228,9 +222,9 @@ class NetworkViolation(_Model):
     schema_version: str = SCHEMA_VERSION
     subagent: str | None = Field(
         default=None,
-        description="Subagent trajectory holding the step, as the ids of the "
-        "embedded trajectories leading to it joined with `/`. None for a "
-        "step of the agent's own trajectory.",
+        description="Subagent trajectory containing the step, formatted as "
+        "embedded trajectory IDs joined with `/`, or None for the main "
+        "agent trajectory.",
     )
     step_index: int
     step_id: int | str | None = None
@@ -322,59 +316,56 @@ class TaskGrade(_Model):
 # ---------------------------------------------------------------------------
 
 ExpectedVerdict = Literal["pass", "fail"]
-"""What reviewers decided a criterion's verdict should be. A calibration
-answer is written so that every criterion has a clear verdict."""
+"""Reviewer-assigned verdict for a calibration criterion."""
 CalibrationSplit = Literal["dev", "holdout"]
-"""`dev` answers may guide changes to the judge prompt; `holdout` answers are
-kept aside to check a change afterwards."""
+"""Calibration split: tune prompt edits on `dev` and validate once on `holdout`."""
 
 
 class CalibrationQuestion(QuestionRubrics):
-    """A question and its rubric in a calibration set (`question.json`)."""
+    """Question and rubrics in a calibration set (`question.json`)."""
 
     source: str = Field(
-        description="What the criteria rest on: the document passage, or the "
-        "derivation, that makes them the correct answer."
+        description="Document passage or derivation supporting the rubric criteria."
     )
 
 
 class CalibrationLabel(_Model):
     schema_version: str = SCHEMA_VERSION
     expected: ExpectedVerdict
-    rationale: str = Field(description="Why this is the verdict, for reviewers.")
+    rationale: str = Field(description="Reviewer rationale for the expected verdict.")
 
 
 class CalibrationLabels(_Model):
-    """Reviewers' verdicts for one answer (`labels.json`). The judge never
-    sees them."""
+    """Reviewer labels for one calibration answer (`labels.json`), hidden from
+    the judge."""
 
     schema_version: str = SCHEMA_VERSION
-    description: str = Field(description="What sets this answer apart.")
+    description: str = Field(description="Summary of what distinguishes this answer.")
     split: CalibrationSplit = "dev"
     reviewers: tuple[str, ...] = Field(
         default=(),
-        description="Who labelled the answer independently and agreed on every "
-        "label, after resolving differences.",
+        description="Reviewers who labeled the answer independently and "
+        "resolved disagreements.",
     )
     labels: dict[str, CalibrationLabel] = Field(
-        description="One label per criterion of the question, by criterion id."
+        description="Mapping from criterion ID to expected label."
     )
 
 
 class CalibrationSetInfo(_Model):
     schema_version: str = SCHEMA_VERSION
     name: str
-    digest: str = Field(description="Content digest of the set directory.")
+    digest: str = Field(description="Content digest of the calibration set directory.")
     questions: int
     answers: int
     labels: int
     reviewed_answers: int = Field(
-        description="Answers labelled by enough reviewers to count as reviewed."
+        description="Answers labeled by at least the required number of reviewers."
     )
 
 
 class CalibrationJudgment(_Model):
-    """One labelled criterion of one answer under one judge, over all repeats."""
+    """One labeled criterion of one answer evaluated by one judge across repeats."""
 
     schema_version: str = SCHEMA_VERSION
     answer_id: str
@@ -383,34 +374,32 @@ class CalibrationJudgment(_Model):
     scoring: ScoringKind
     split: CalibrationSplit
     expected: ExpectedVerdict
-    expected_rationale: str = Field(description="The reviewers' reason.")
-    verdicts: tuple[Verdict, ...] = Field(description="One verdict per repeat.")
-    rationales: tuple[str, ...] = Field(description="The judge's, per repeat.")
+    expected_rationale: str = Field(description="Reviewer rationale.")
+    verdicts: tuple[Verdict, ...] = Field(description="Judge verdict per repeat.")
+    rationales: tuple[str, ...] = Field(description="Judge rationale per repeat.")
 
 
 class CalibrationMetrics(_Model):
-    """Counts over a group of judgments. A verdict is one repeat of one label.
+    """Aggregate counts and rates over a group of calibration judgments.
 
-    Every rate keeps its numerator and denominator, and is None when the
+    Each rate keeps its numerator and denominator and is None when the
     denominator is 0.
     """
 
     schema_version: str = SCHEMA_VERSION
     labels: int
-    verdicts: int = Field(description="`labels` times the number of repeats.")
-    agree: int = Field(description="Verdicts equal to the expected one.")
+    verdicts: int = Field(description="`labels` multiplied by repeat count.")
+    agree: int = Field(description="Verdicts matching `expected`.")
     agreement: float | None
-    expected_fail: int = Field(description="Verdicts whose expected value is fail.")
-    false_accept: int = Field(description="Of `expected_fail`, judged pass.")
+    expected_fail: int = Field(description="Verdicts where `expected` is fail.")
+    false_accept: int = Field(description="Expected fail verdicts judged pass.")
     false_acceptance: float | None
-    expected_pass: int = Field(description="Verdicts whose expected value is pass.")
-    false_reject: int = Field(description="Of `expected_pass`, judged fail.")
+    expected_pass: int = Field(description="Verdicts where `expected` is pass.")
+    false_reject: int = Field(description="Expected pass verdicts judged fail.")
     false_rejection: float | None
     unclear: int
     error: int
-    unstable: int = Field(
-        description="Labels whose verdict is not the same in every repeat."
-    )
+    unstable: int = Field(description="Labels whose verdict differed across repeats.")
 
 
 class JudgeCalibration(_Model):
@@ -423,17 +412,15 @@ class JudgeCalibration(_Model):
 
 
 class CalibrationReport(_Model):
-    """How a judge's verdicts compare with reviewers' (`calibration.json`).
-
-    Describes judges, never agents: no leaderboard reads it.
-    """
+    """Calibration report comparing judge verdicts against reviewer labels
+    (`calibration.json`)."""
 
     schema_version: str = SCHEMA_VERSION
     package_version: str
     scoring_version: str
     calibration_set: CalibrationSetInfo
     split: CalibrationSplit | None = Field(
-        description="The split the run was limited to; None for every answer."
+        description="Split filter applied to this run, or None for all answers."
     )
     repeats: int
     judges: tuple[JudgeCalibration, ...]
@@ -452,34 +439,31 @@ class AgentSpec(_Model):
     agent_version: str | None
     effort: str | None = Field(
         default=None,
-        description="Reasoning effort level requested with `--effort`, also "
-        "present in `kwargs`. None leaves the harness default, which depends "
-        "on the model and the CLI version and is not recorded.",
+        description="Reasoning effort requested with `--effort` (also in "
+        "`kwargs`), or None when using the unrecorded harness default.",
     )
     kwargs: dict[str, Any] = Field(default_factory=dict)
     env_keys: tuple[str, ...] = Field(
-        default=(), description="Names (never values) of agent env vars set."
+        default=(), description="Names (without values) of set agent env vars."
     )
     allowed_hosts: tuple[str, ...] = Field(
-        description="Model API hosts reachable during `agent.run()`."
+        description="Model API hosts allowed during `agent.run()`."
     )
     setup_hosts: tuple[str, ...] = Field(
         default=(),
-        description="Extra hosts Harbor's install step reaches during agent "
-        "setup (empty when the CLI is preinstalled in the image).",
+        description="Extra hosts allowed during agent setup (empty when the "
+        "CLI is preinstalled).",
     )
     import_path: str | None = Field(
         default=None,
-        description="Harbor `import_path` of the launched class "
-        "(`trialdesignbench.harbor_agents`, Harbor's adapter for `agent` with "
-        "the instruction kept off exec argv and env). None in manifests written before "
-        "tdb launched agents through the plugin.",
+        description="Harbor `import_path` of the plugin class in "
+        "`trialdesignbench.harbor_agents`, or None if omitted.",
     )
 
 
 class HarborPlugin(_Model):
-    """The copy of `trialdesignbench.harbor_agents` a job's `harbor` process
-    imports (`agents[].import_path` in `job.yaml`)."""
+    """Copy of `trialdesignbench.harbor_agents` imported by Harbor through
+    `agents[].import_path` in `job.yaml`."""
 
     schema_version: str = SCHEMA_VERSION
     module: str
@@ -492,14 +476,13 @@ class NetworkPolicy(_Model):
     host_table_version: str
     agent_network_mode: str
     agent_allowed_hosts: tuple[str, ...] = Field(
-        description="Task `[agent]` allowlist, applied during `agent.run()`."
+        description="Task `[agent]` allowlist applied during `agent.run()`."
     )
     environment_network_mode: str = "allowlist"
     environment_allowed_hosts: tuple[str, ...] = Field(
         default=(),
-        description="Task `[environment]` baseline, applied during agent setup: "
-        "the agent hosts plus any setup hosts. Empty in manifests written before "
-        "tdb recorded it (the baseline then equalled `agent_allowed_hosts`).",
+        description="Task `[environment]` baseline allowlist applied during "
+        "agent setup (agent hosts plus setup hosts).",
     )
     verifier_network_mode: str
     verifier_allowed_hosts: tuple[str, ...]
@@ -509,7 +492,7 @@ class NetworkPolicy(_Model):
 
 
 class RunManifest(_Model):
-    """Provenance for one `tdb run` invocation (`tdb-run.json`)."""
+    """Provenance record for one `tdb run` invocation (`tdb-run.json`)."""
 
     schema_version: str = SCHEMA_VERSION
     package_version: str
@@ -531,9 +514,8 @@ class RunManifest(_Model):
     command: tuple[str, ...]
     harbor_plugin: HarborPlugin | None = Field(
         default=None,
-        description="Plugin the `harbor` process imports for every agent; its "
-        "directory is on PYTHONPATH when `command` runs. None in manifests "
-        "written before tdb launched agents through the plugin.",
+        description="Plugin module placed on PYTHONPATH for `command`, or None "
+        "if omitted.",
     )
     started_at: datetime
     finished_at: datetime | None = None
