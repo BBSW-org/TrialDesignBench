@@ -80,7 +80,7 @@ it. `unclear` means a careful expert could not decide.
 A question the submission has no entry for is not sent to the judge: its
 requirements fail and its penalties pass.
 
-The judge model's provider selects the judge: `anthropic/claude-opus-5-5`
+The judge model's provider selects the judge: `anthropic/claude-opus-5-6`
 (the default, `AnthropicJudge`) unless `--judge-model` or `TDB_JUDGE_MODEL`
 says otherwise, and `openai/`, `xai/`, and `opencode-go/` models select the
 OpenAI, xAI, and OpenCode Go judges. All use structured JSON output with the

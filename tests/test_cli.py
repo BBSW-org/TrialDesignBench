@@ -111,7 +111,7 @@ def test_grade_refuses_judge_model_without_provider(
             "--out",
             str(tmp_path / "o"),
             "--judge-model",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
         ],
     )
     assert r.exit_code == 1
@@ -134,7 +134,7 @@ def test_run_dry_run(tmp_path: Path, dataset_dir: Path, monkeypatch) -> None:  #
             "--agent",
             "claude-code",
             "--model",
-            "anthropic/claude-opus-5-5",
+            "anthropic/claude-opus-5-6",
             "--dry-run",
             "--jobs-dir",
             str(tmp_path / "jobs"),
@@ -177,8 +177,8 @@ def test_run_effort_option(tmp_path: Path, dataset_dir: Path, monkeypatch) -> No
     )
     common = ["run", "--tasks", str(tasks), "--dry-run", "--jobs-dir"]
     common += [str(tmp_path / "jobs")]
-    matrix = ["--agent", "claude-code", "--model", "anthropic/claude-opus-5-5"]
-    matrix += ["--agent", "codex", "--model", "openai/gpt-6-astra"]
+    matrix = ["--agent", "claude-code", "--model", "anthropic/claude-opus-5-6"]
+    matrix += ["--agent", "codex", "--model", "openai/gpt-6.3-astra"]
     r = runner.invoke(
         app,
         [*common, "--job-name", "e1", *matrix, "--effort", "max", "--effort", "xhigh"],

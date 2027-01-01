@@ -12,7 +12,7 @@ One rule names everything about a judge: the model provider it calls, by the
 provider's identifier in `trialdesignbench.providers.PROVIDERS` (the same
 `<provider>/` prefix `tdb run --model` uses). For a provider `p`:
 
-- the judge model is `p/<model>`, for example `anthropic/claude-opus-5-5`
+- the judge model is `p/<model>`, for example `anthropic/claude-opus-5-6`
   (`tdb build --judge-model`, `TDB_JUDGE_MODEL`, `tdb grade --judge-model`);
 - the backend name is `p` (`tdb grade --judge`, `JudgeInfo.name`);
 - the class is `judge_class_name(p)`: `p` in PascalCase plus `Judge`, each
@@ -61,7 +61,7 @@ from trialdesignbench.schema import (
 )
 from trialdesignbench.scoring import CREDIT, PENALTY, majority_verdict
 
-DEFAULT_JUDGE_MODEL = "anthropic/claude-opus-5-5"
+DEFAULT_JUDGE_MODEL = "anthropic/claude-opus-5-6"
 JUDGE_MODEL_ENV = "TDB_JUDGE_MODEL"
 
 
@@ -807,7 +807,7 @@ class OpenaiJudge(ApiJudge):
     answer tokens together.
     """
 
-    backend = JudgeBackend(PROVIDERS["openai"], "openai/gpt-6-astra", sdk="openai")
+    backend = JudgeBackend(PROVIDERS["openai"], "openai/gpt-6.3-astra", sdk="openai")
 
     def __init__(
         self,
@@ -1030,7 +1030,7 @@ class OpencodeGoJudge(ApiJudge):
     HTTP-library user agents are blocked.
 
     Some Go models train on request data (for example
-    `muse-spark-1.3-contributor`), and the gateway refuses them with HTTP 400
+    `beam-contributor`), and the gateway refuses them with HTTP 400
     unless a workspace privacy setting allows such endpoints. A judge sends
     the hidden rubrics, so that setting must stay off; the default
     `opencode-go/grok-4.7` is served without it, and a refused model fails

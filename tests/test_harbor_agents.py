@@ -38,7 +38,7 @@ API_ENV = {
 }
 PROVIDER_MODELS = {
     "anthropic": "anthropic/claude-haiku-5-5",
-    "openai": "openai/gpt-6-astra",
+    "openai": "openai/gpt-6.3-astra",
     "xai": "xai/grok-4.7",
     "opencode-go": "opencode-go/grok-4.7",
 }

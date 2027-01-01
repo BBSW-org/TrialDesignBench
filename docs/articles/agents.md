@@ -21,7 +21,7 @@ refuses any other agent.
 | `opencode` | [OpenCode](https://opencode.ai/docs/) | 2.7.0 | in the image | `anthropic`, `openai`, `xai`, `opencode-go` | `api` |
 
 - `--model` is always `<provider>/<model>`, for example
-  `anthropic/claude-opus-5-5`, `openai/gpt-6-astra`, `xai/grok-4.7`, or
+  `anthropic/claude-opus-5-6`, `openai/gpt-6.3-astra`, `xai/grok-4.7`, or
   `opencode-go/grok-4.7`.
   The provider decides which API key is required and which API host is
   allowlisted, so a model from any other provider is refused.
@@ -55,7 +55,7 @@ uv run tdb run \
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent claude-code \
-	--model anthropic/claude-opus-5-5 \
+	--model anthropic/claude-opus-5-6 \
 	--agent grok-build \
 	--model xai/grok-4.7
 ```
@@ -96,7 +96,7 @@ lacks differs by agent:
 - `opencode`: a level is a *variant* of the model in the catalog bundled with
   the pinned CLI, selected as `<provider>/<model>#<level>`. Models differ in
   the variants they define (for example `opencode-go/grok-4.7` and
-  `xai/grok-4.7`: `low` to `xhigh`; `opencode-go/kimi-k3`: `low`, `high`,
+  `xai/grok-4.7`: `low` to `xhigh`; `opencode-go/kimi-k3.1-pro`: `low`, `high`,
   `max`). OpenCode fails the run at its first step with `Variant unavailable`
   for a level the model lacks, so the trial errors (scored 0 and listed by
   `tdb report`); try the level on one task before a large run.
@@ -104,12 +104,13 @@ lacks differs by agent:
 Without `--effort` (or with `--effort default`) no kwarg is set and each
 harness applies its own default. Claude Code uses the
 [model's default](https://code.claude.com/docs/en/model-config#adjust-effort-level):
-`medium` for Fable 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5; `xhigh` for
-Opus 4.7; `high` for other models that support effort. Codex uses `medium`,
-Grok Build uses the model's default (`high` on `grok-4.x`), and OpenCode
-sends no effort, so the provider default applies. These defaults depend on
-the model and change between CLI versions, so `tdb run` warns when an agent
-runs without an explicit level, and `tdb report` labels such runs `default`.
+`medium` for Fable 5.2, Opus 5.5 and later, Sonnet 5.5 and later, and Haiku
+5.5; `xhigh` for Opus 4.7; `high` for other models that support effort. Codex
+uses `medium`, Grok Build uses the model's default (`high` on `grok-4.x`),
+and OpenCode sends no effort, so the provider default applies. These defaults
+depend on the model and change between CLI versions, so `tdb run` warns when
+an agent runs without an explicit level, and `tdb report` labels such runs
+`default`.
 
 `--effort` is given once for every agent, or once per `--agent`; `default`
 is the placeholder for an agent that keeps the harness default. The same
@@ -119,16 +120,16 @@ agent and model may appear at several levels in one job:
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent codex \
-	--model openai/gpt-6-astra \
+	--model openai/gpt-6.3-astra \
 	--effort xhigh
 
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent claude-code \
-	--model anthropic/claude-opus-5-5 \
+	--model anthropic/claude-opus-5-6 \
 	--effort medium \
 	--agent claude-code \
-	--model anthropic/claude-opus-5-5 \
+	--model anthropic/claude-opus-5-6 \
 	--effort max \
 	--agent grok-build \
 	--model xai/grok-4.7 \
@@ -170,7 +171,7 @@ export OPENCODE_API_KEY=...  # opencode with opencode-go/ models
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent codex \
-	--model openai/gpt-6-astra
+	--model openai/gpt-6.3-astra
 ```
 
 With `claude-code`, or `opencode` with an `anthropic/` model, the same
@@ -191,13 +192,13 @@ so keep the workspace of a benchmark key free of them; it cannot lift the
 web tool denies, which the image holds in a layer that outranks it (see
 [Closed-book settings](#closed-book-settings)).
 
-Some OpenCode Go models, for example `muse-spark-1.3-contributor`, train on
+Some OpenCode Go models, for example `beam-contributor`, train on
 request data, and the gateway refuses them with HTTP 400 unless the
 workspace's privacy settings allow such endpoints. Leave that setting off
 for benchmark runs: an agent sends the trial document and a
 [judge](judge.md#opencode-go) sends the hidden rubrics. Use a model the
 gateway serves without it, such as `opencode-go/grok-4.7` or
-`opencode-go/kimi-k3`.
+`opencode-go/kimi-k3.1-pro`.
 
 ### Subscriptions (`--auth subscription`)
 
@@ -220,7 +221,7 @@ export ANTHROPIC_API_KEY=... # still required by the judge
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent claude-code \
-	--model anthropic/claude-opus-5-5 \
+	--model anthropic/claude-opus-5-6 \
 	--auth subscription
 ```
 
@@ -234,7 +235,7 @@ export ANTHROPIC_API_KEY=... # required by the judge
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent codex \
-	--model openai/gpt-6-astra \
+	--model openai/gpt-6.3-astra \
 	--auth subscription
 ```
 

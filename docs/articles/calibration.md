@@ -114,8 +114,8 @@ error, so a judge that derives a penalty from a failed requirement is caught.
 export ANTHROPIC_API_KEY=... # the key of each judge's provider
 uv run tdb calibrate \
 	data/calibration/pilot \
-	--judge-model anthropic/claude-opus-5-5 \
-	--judge-model openai/gpt-6-astra \
+	--judge-model anthropic/claude-opus-5-6 \
+	--judge-model openai/gpt-6.3-astra \
 	--repeats 3 \
 	--out tmp/calibration
 ```

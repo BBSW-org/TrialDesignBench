@@ -88,8 +88,8 @@ def task_policy(p) -> tuple[list[str], list[str]]:  # type: ignore[no-untyped-de
 @pytest.mark.parametrize(
     "model",
     [
-        "anthropic/claude-opus-5-5",
-        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-opus-5-6",
+        "anthropic/claude-sonnet-5-6",
         "anthropic/claude-haiku-5-5",
     ],
 )
@@ -171,7 +171,7 @@ def test_dry_run_job_yaml(tasks_dir: Path, tmp_path: Path, model: str) -> None:
 
 
 def test_codex_web_search_disabled(tasks_dir: Path, tmp_path: Path) -> None:
-    p = plan(tasks_dir, tmp_path, [AgentRequest("codex", "openai/gpt-6-astra")])
+    p = plan(tasks_dir, tmp_path, [AgentRequest("codex", "openai/gpt-6.3-astra")])
     agent = load_job(p)["agents"][0]
     assert agent["kwargs"] == {
         "version": environment.PINS.codex_version,
@@ -206,10 +206,10 @@ def test_grok_build_two_phase_policy(tasks_dir: Path, tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("model", "host", "key"),
     [
-        ("anthropic/claude-opus-5-5", "api.anthropic.com", "ANTHROPIC_API_KEY"),
-        ("anthropic/claude-sonnet-5-5", "api.anthropic.com", "ANTHROPIC_API_KEY"),
+        ("anthropic/claude-opus-5-6", "api.anthropic.com", "ANTHROPIC_API_KEY"),
+        ("anthropic/claude-sonnet-5-6", "api.anthropic.com", "ANTHROPIC_API_KEY"),
         ("anthropic/claude-haiku-5-5", "api.anthropic.com", "ANTHROPIC_API_KEY"),
-        ("openai/gpt-6-astra", "api.openai.com", "OPENAI_API_KEY"),
+        ("openai/gpt-6.3-astra", "api.openai.com", "OPENAI_API_KEY"),
         ("xai/grok-4.7", "api.x.ai", "XAI_API_KEY"),
         (
             "opencode-go/grok-4.7",
@@ -306,7 +306,7 @@ def test_effort_matrix_on_one_agent(tasks_dir: Path, tmp_path: Path) -> None:
     """The same agent and model at several levels is a valid matrix."""
     requests = parse_agent_pairs(
         ["codex", "codex", "codex"],
-        ["openai/gpt-6-astra"] * 3,
+        ["openai/gpt-6.3-astra"] * 3,
         efforts=["medium", "xhigh", "default"],
     )
     p = plan(tasks_dir, tmp_path, requests)
@@ -497,9 +497,9 @@ def test_unlisted_agent_refused(tasks_dir: Path, tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("agent", "model", "match"),
     [
-        ("claude-code", "openai/gpt-6-astra", "cannot use 'openai' models"),
-        ("codex", "gpt-6-astra", "must be <provider>/<model>"),
-        ("opencode", "google/gemini-3.8-flash", "cannot use 'google' models"),
+        ("claude-code", "openai/gpt-6.3-astra", "cannot use 'openai' models"),
+        ("codex", "gpt-6.3-astra", "must be <provider>/<model>"),
+        ("opencode", "google/gemini-4-neon", "cannot use 'google' models"),
     ],
 )
 def test_model_provider_must_match_agent(

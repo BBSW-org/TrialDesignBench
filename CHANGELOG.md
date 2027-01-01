@@ -157,6 +157,10 @@
   gateway now serves every text model over Chat Completions, including the
   GPT, Grok, and Muse families that once required the Responses API, so the
   judge's one-time protocol switch is only a fallback (#179).
+- Update the default judge models to `anthropic/claude-opus-5-6` (was
+  `anthropic/claude-opus-5-5`) and `openai/gpt-6.3-astra` (was
+  `openai/gpt-6-astra`), and refresh model examples and Claude Code effort
+  defaults across documentation and tests (#176).
 
 ## trialdesignbench 1.7.3
 
