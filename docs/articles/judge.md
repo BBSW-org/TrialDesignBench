@@ -87,7 +87,7 @@ usage, including reasoning tokens.
 ### `opencode-go`
 
 `OpencodeGoJudge` calls the
-[OpenCode Go](https://opencode.ai/v2/docs/console/go/) gateway (an OpenAI
+[OpenCode Go](https://opencode.ai/docs/console/go/) gateway (an OpenAI
 compatible API) with structured JSON output using Python's standard library, so
 you need no extra package. Pass `opencode-go/<id>` using IDs from the gateway's
 [model list](https://opencode.ai/inference/go/v1/models). Although the catalog

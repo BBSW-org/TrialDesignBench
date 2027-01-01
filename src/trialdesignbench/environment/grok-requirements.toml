@@ -1,7 +1,7 @@
 # Installed as /etc/grok/requirements.toml (system config owned by root).
 # User config.toml, environment variables, and remote settings cannot override
 # these values, keeping grok-build closed book even if Harbor's generated
-# config changes. See https://docs.x.ai/build/enterprise#configuration
+# config changes. See https://docs.grok.com/build/enterprise#configuration
 
 # Hosted web search (runs on xAI servers outside container egress controls).
 disable_web_search = true
