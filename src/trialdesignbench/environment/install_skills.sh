@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install agent skills from a git repository at a pinned commit.
-# Every top-level directory with a SKILL.md becomes /skills/<name>.
+# Each top level directory containing SKILL.md becomes /skills/<name>.
 #
 # Usage: install_skills.sh <repo-url> <commit-sha> <dest>
 set -euo pipefail

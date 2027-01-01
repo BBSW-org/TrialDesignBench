@@ -32,7 +32,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install uv
           uv sync --dev --python 3.14 --no-python-downloads
-      # Builds and loads the image locally; nothing is pushed.
+      # Builds and loads the image locally without pushing.
       - name: Build image
         run: uv run --no-sync tdb env build --tdb-source local
       - name: Check image

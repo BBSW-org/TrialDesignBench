@@ -1,54 +1,46 @@
-"""Harbor agent classes `tdb run` launches: Harbor's adapters, with the
-rendered instruction kept off exec argv and env.
+"""Harbor agent plugin classes that keep rendered instructions off exec argv and env.
 
-This module is a Harbor plugin, not a core module. Harbor imports it through
-the `import_path` of each agent in the `job.yaml` that `tdb run` writes:
-`tdb run` copies this file beside the task copies as `tdb_harbor_agents.py`
-and puts that directory on `PYTHONPATH` for the `harbor` process. It imports
-Harbor and the standard library only, never the rest of this package, and no
-`tdb` command imports it, so the core modules still never import Harbor.
+Harbor imports this plugin inside its own process through each agent's
+`import_path` in `job.yaml`. `tdb run` copies this file beside the task copies
+as `tdb_harbor_agents.py` and puts that directory on `PYTHONPATH`. This module
+imports Harbor and the Python standard library only, and no `tdb` command
+imports it, keeping core modules independent of Harbor.
 
-## Why
+## Background
 
-An adapter that hands the rendered instruction to its CLI as an argument or
-an environment variable does so inside one `docker compose exec` call. Both
-cross an `execve` boundary on the host, and again inside the container, where
-Linux caps a single argument or environment string at `MAX_ARG_STRLEN`
-(128 KiB; 32 KiB on Windows). An instruction with a protocol or SAP of a few
-hundred kilobytes then kills the trial before the agent starts: `OSError:
-[Errno 7] Argument list too long: 'docker'`.
+Passing a rendered instruction as a CLI argument or environment variable sends
+it through a single `docker compose exec` call. Linux limits a single argument
+or environment string to `MAX_ARG_STRLEN` (128 KiB; 32 KiB on Windows) on both
+the host and inside the container, so a full protocol or SAP of several hundred
+kilobytes aborts the trial before launch (`OSError: [Errno 7] Argument list too
+long: 'docker'`).
 
-Harbor's adapters for Claude Code, Codex CLI, and OpenCode upload the
-instruction to a file and redirect the CLI's stdin from it
-(harbor-framework/harbor#3019). Its Grok Build adapter still passes the
-instruction as a quoted argument, `grok --single '<instruction>'`, in Harbor
-0.31.0 and 0.32.0.
+Harbor's Claude Code, Codex CLI, and OpenCode adapters upload the instruction
+to a file and redirect stdin from it (harbor-framework/harbor#3019). Its Grok
+Build adapter passes a quoted argument (`grok --single '<instruction>'`) in
+Harbor 0.31.0 and 0.32.0.
 
-## What the classes do
+## Plugin behavior
 
-Each class below subclasses Harbor's adapter for one agent and changes only
-how the instruction travels. `run()` records the rendered instruction, and
-`_exec()`, the choke point for every command an installed agent runs, looks
-for it in each command and its environment:
+Each class subclasses Harbor's adapter for one agent and changes only
+instruction transport. `run()` records the rendered instruction, and `_exec()`
+inspects every command and its environment before execution:
 
-- A command that does not carry the instruction passes through untouched.
-  That is every command of the adapters with a file transport, for which the
-  class is a guard and nothing else.
-- A command that carries it as a quoted argument is rewritten by the class's
-  `_tdb_rewrite_argv` rule. The instruction is written to a temporary file,
-  uploaded with `environment.upload_file()` to `REMOTE_INSTRUCTION_PATH`
-  (`docker compose cp`, which has no such limit), and read by the CLI from
-  there: `grok --prompt-file FILE`.
-- Anything else fails the trial with `InstructionTransportError` instead of
-  launching: an argument the class has no rule for, an argument still
-  present after the rewrite, or an environment variable holding the
-  instruction.
+- Commands that omit the instruction pass through unchanged. For adapters that
+  already use file transport, the subclass acts solely as a guard.
+- Commands that include the instruction as a quoted argument are rewritten by
+  `_tdb_rewrite_argv`. The plugin writes the instruction to a temporary file,
+  uploads it via `environment.upload_file()` to `REMOTE_INSTRUCTION_PATH`
+  (`docker compose cp` has no argv size limit), and updates the command to read
+  from that file (`grok --prompt-file FILE`).
+- Any unrecognized transport (an unhandled argument, an instruction still
+  present after rewriting, or an environment variable carrying the instruction)
+  raises `InstructionTransportError` before launching the command.
 
-What the CLI receives is byte-identical to the instruction Harbor rendered.
-Every other upstream behavior (credentials, settings files, skills, sessions,
-cleanup, trajectories, `name()`, `version()`) is inherited unchanged, so the
-trial's `result.json` records the agent under the name of Harbor's adapter:
-`claude-code`, `codex`, `grok-build`, or `opencode-v2`.
+The uploaded file preserves the exact UTF-8 bytes of Harbor's rendered
+instruction. Credentials, settings, skills, sessions, cleanup, trajectories,
+`name()`, and `version()` are inherited unchanged, so `result.json` records
+Harbor's adapter name (`claude-code`, `codex`, `grok-build`, or `opencode-v2`).
 """
 
 from __future__ import annotations
@@ -66,17 +58,17 @@ from harbor.agents.installed.grok_build import GrokBuild as _GrokBuild
 from harbor.agents.installed.opencode_v2 import OpenCodeV2 as _OpenCodeV2
 
 REMOTE_INSTRUCTION_PATH = PurePosixPath("/installed-agent/tdb-instruction.md")
-"""Where a rewrite rule uploads the rendered instruction in the agent container.
+"""Destination path inside the agent container for uploaded instructions.
 
-`/installed-agent` is created by Harbor's `BaseInstalledAgent.setup()` (root,
-mode 755) before any agent runs; the file is uploaded with mode 644 so the
-agent user can read it.
+Harbor's `BaseInstalledAgent.setup()` creates `/installed-agent` (root, mode
+755) before any agent runs. Files upload with mode 644 so the `agent` user can
+read them.
 """
 
 
 class InstructionTransportError(RuntimeError):
-    """A launch command or its environment carries the instruction in a shape
-    this module cannot relocate. Raised instead of launching that way."""
+    """Raised when a command or environment carries an instruction that cannot
+    be relocated to a file."""
 
 
 def _harbor_version() -> str:
@@ -87,7 +79,7 @@ def _harbor_version() -> str:
 
 
 def _count_tokens(command: str, token: str) -> int:
-    """Occurrences of `token` in `command` delimited by whitespace or an end."""
+    """Counts whitespace-delimited occurrences of `token` in `command`."""
     count = 0
     start = 0
     while (index := command.find(token, start)) != -1:
@@ -101,35 +93,33 @@ def _count_tokens(command: str, token: str) -> int:
 
 
 def _replace_once(command: str, old: str, new: str, agent: str) -> str:
-    """Replace the single occurrence of `old`; anything else is a shape this
-    module does not know."""
+    """Replaces the single occurrence of `old` with `new`, or raises
+    `InstructionTransportError`."""
     if command.count(old) != 1:
         raise InstructionTransportError(
-            f"{agent}: Harbor {_harbor_version()} launches the agent with a "
-            f"command this version of trialdesignbench does not know (expected "
-            f"exactly one {old[:60]!r}); refusing to pass the instruction on the "
-            "command line"
+            f"{agent}: Harbor {_harbor_version()} launches the agent with an "
+            f"unrecognized command format (expected exactly one {old[:60]!r}); "
+            "aborting instead of passing the instruction on the command line"
         )
     return command.replace(old, new)
 
 
 class FileInstructionMixin:
-    """Keep the rendered instruction off exec argv and env.
+    """Mixin that keeps rendered instructions off exec arguments and env vars.
 
-    Mix in before a `harbor.agents.installed.base.BaseInstalledAgent` subclass.
-    Adapters that pass the instruction as a command argument override
-    `_tdb_rewrite_argv` with the CLI's file or stdin option; adapters that
-    already deliver it through a file need nothing more.
+    Place before a `harbor.agents.installed.base.BaseInstalledAgent` subclass.
+    Subclasses for adapters that pass instructions on the command line override
+    `_tdb_rewrite_argv` to use a file or stdin flag; adapters that already use
+    file transport need no override.
     """
 
     _tdb_instruction: str | None = None
     _tdb_uploaded: bool = False
 
     async def run(self, instruction: str, environment: Any, context: Any) -> None:
-        # Upstream's run() is wrapped by `with_prompt_template`, which renders
-        # the prompt template; render here too so the exact string Harbor
-        # would put into a command or env var is known. Pass the raw
-        # instruction on so it is rendered once.
+        # Upstream run() is wrapped by `with_prompt_template`; render here to
+        # capture the exact string Harbor builds, then forward the raw
+        # instruction so upstream renders it only once.
         self._tdb_instruction = self.render_instruction(instruction)  # type: ignore[attr-defined]
         self._tdb_uploaded = False
         try:
@@ -163,11 +153,11 @@ class FileInstructionMixin:
     async def _tdb_relocate(
         self, environment: Any, command: str, env: Mapping[str, str] | None
     ) -> str:
-        """Return `command` without the instruction, uploading it if needed.
+        """Returns `command` with the instruction moved to a file if present.
 
-        The instruction is recognized as its `shlex.quote` form standing alone
-        as a word of the command, or as the exact value of an environment
-        variable. A command with neither passes through unchanged.
+        Matches the instruction as a standalone `shlex.quote` token in
+        `command` or as an exact environment variable value. Commands without
+        either pass through unchanged.
         """
         instruction = self._tdb_instruction
         assert instruction is not None
@@ -175,8 +165,8 @@ class FileInstructionMixin:
         if carriers:
             raise InstructionTransportError(
                 f"{self._tdb_agent_name()}: Harbor {_harbor_version()} passes the "
-                f"instruction in the environment variable {carriers[0]}, which "
-                "this version of trialdesignbench has no rule for"
+                f"instruction in environment variable {carriers[0]}, which this "
+                "version of trialdesignbench cannot rewrite"
             )
         quoted = shlex.quote(instruction)
         if _count_tokens(command, quoted) == 0:
@@ -185,8 +175,8 @@ class FileInstructionMixin:
         command = self._tdb_rewrite_argv(command, quoted, path)
         if quoted in command or instruction in command:
             raise InstructionTransportError(
-                f"{self._tdb_agent_name()}: the instruction is still on the "
-                "command line after rewriting the launch command"
+                f"{self._tdb_agent_name()}: instruction remains on the command "
+                "line after rewriting the launch command"
             )
         await self._tdb_upload(environment)
         return command
@@ -195,7 +185,7 @@ class FileInstructionMixin:
         raise InstructionTransportError(
             f"{self._tdb_agent_name()}: Harbor {_harbor_version()} passes the "
             "instruction as a command argument, which this version of "
-            "trialdesignbench has no rule for"
+            "trialdesignbench cannot rewrite"
         )
 
     async def _tdb_upload(self, environment: Any) -> None:
@@ -204,9 +194,9 @@ class FileInstructionMixin:
         assert self._tdb_instruction is not None
         with tempfile.TemporaryDirectory(prefix="tdb-instruction-") as tmp:
             local = Path(tmp) / REMOTE_INSTRUCTION_PATH.name
-            # Bytes, not text: no newline translation on any host.
+            # Write raw UTF-8 bytes to prevent newline translation on any OS.
             local.write_bytes(self._tdb_instruction.encode("utf-8"))
-            # `docker compose cp` keeps the mode; the agent user must read it.
+            # `docker compose cp` preserves file permissions; allow agent reads.
             local.chmod(0o644)
             await environment.upload_file(local, REMOTE_INSTRUCTION_PATH.as_posix())
         self._tdb_uploaded = True
@@ -219,18 +209,16 @@ class FileInstructionMixin:
 
 
 class ClaudeCode(FileInstructionMixin, _ClaudeCode):
-    """Claude Code. Harbor uploads the instruction and runs `claude --print`
-    with its stdin redirected from the file; nothing to rewrite."""
+    """Claude Code adapter guard (Harbor already passes instructions via stdin)."""
 
 
 class Codex(FileInstructionMixin, _Codex):
-    """Codex CLI. Harbor uploads the instruction and runs `codex exec -- -`
-    with its stdin redirected from the file; nothing to rewrite."""
+    """Codex CLI adapter guard (Harbor already passes instructions via stdin)."""
 
 
 class GrokBuild(FileInstructionMixin, _GrokBuild):
-    """Grok Build. `grok --single '<instruction>'` becomes
-    `grok --prompt-file FILE`, its single-turn prompt from a file."""
+    """Grok Build adapter that rewrites `grok --single '<instruction>'` to
+    `grok --prompt-file FILE`."""
 
     def _tdb_rewrite_argv(self, command: str, quoted: str, path: str) -> str:
         return _replace_once(
@@ -242,9 +230,8 @@ class GrokBuild(FileInstructionMixin, _GrokBuild):
 
 
 class OpenCode(FileInstructionMixin, _OpenCodeV2):
-    """OpenCode 2.x, through Harbor's `opencode-v2` adapter. Harbor uploads
-    the instruction and runs `opencode run` with its stdin redirected from the
-    file; nothing to rewrite."""
+    """OpenCode 2 adapter guard wrapping Harbor's `opencode-v2` adapter
+    (Harbor already passes instructions via stdin)."""
 
 
 __all__ = [

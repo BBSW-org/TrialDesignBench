@@ -1,4 +1,4 @@
-"""Grade one submission: deterministic checks, rubric judging, scoring.
+"""Grades one submission: deterministic checks, rubric judging, and scoring.
 
 IMPORTANT NOTE FOR AI AGENTS
 THIS IS A very delicate file.
@@ -15,10 +15,10 @@ intricacies with how to handle something here. Ask questions and do not be
 afraid to ask for clarification.
 Do not remove this notice.
 
-The grader is a pure function of (submission artifacts, rubrics, judge). It
-runs identically inside a Harbor verifier container, standalone on any
-directory with `output.json` and `output.R`, and in tests with `FakeJudge`
-and an injected `run_rscript`.
+The grader is a pure function of submission artifacts, rubrics, and judge
+configuration. It runs identically inside a Harbor verifier container,
+standalone on any directory with `output.json` and `output.R`, and in tests
+with `FakeJudge` and an injected `run_rscript`.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ _NOT_DERIVABLE = re.compile(
 )
 _NUMBER = re.compile(r"(?<![\w.])[-+]?\d+(?:\.(\d+))?(?![\w.])")
 
-# Channel 2 (server-side web tools): tool names that fetch from the web.
+# Channel 2 (hosted web tools): tool names that search or fetch from the web.
 WEB_TOOL_NAMES = frozenset(
     {
         "websearch",
@@ -217,7 +217,7 @@ def _compare(skeleton: Any, got: Any, path: str, problems: list[str]) -> None:
 def check_output_json(
     path: Path, rubrics: RubricSet
 ) -> tuple[CheckResult, dict[str, dict[str, Any]]]:
-    """Validate output.json against the skeleton. Returns entries by id."""
+    """Validates `output.json` against the skeleton and returns entries by ID."""
     name = "output_json"
     if not path.is_file():
         return _check(name, "fail", f"{OUTPUT_JSON} not found"), {}
@@ -272,7 +272,7 @@ def check_output_json(
 def check_output_r(
     submission_dir: Path, run_rscript: RunRscript, timeout_sec: float
 ) -> tuple[CheckResult, RscriptResult | None]:
-    """Run `Rscript output.R` in a scratch copy. Missing R is `error`."""
+    """Runs `Rscript output.R` in a scratch copy. Missing R records `error`."""
     name = "output_r"
     script = submission_dir / OUTPUT_R
     if not script.is_file():
@@ -344,7 +344,8 @@ def _numeric_ok(value: Any) -> tuple[bool, str]:
 def check_numeric_format(
     entries: Mapping[str, Mapping[str, Any]], rubrics: RubricSet
 ) -> CheckResult:
-    """Report-only: calculated values use >= 4 decimals or say not derivable."""
+    """Checks (nonblocking) that calculated values use >= 4 decimals or state
+    not derivable."""
     name = "numeric_format"
     results: dict[str, str] = {}
     failures: list[str] = []
@@ -390,14 +391,12 @@ def _is_shell_tool(name: str) -> bool:
 def trajectory_steps(
     trajectory: Mapping[str, Any], subagent: str | None = None
 ) -> Iterator[tuple[str | None, list[Any]]]:
-    """`(subagent, steps)` of a trajectory and of every one embedded in it.
+    """Yields `(subagent, steps)` for a trajectory and all embedded subagents.
 
-    ATIF 1.x records a subagent's run as a whole trajectory under the
-    parent's `subagent_trajectories`, to any depth. `subagent` is `None` for
-    the agent's own trajectory and the `/`-joined ids of the embedded ones
-    leading to the others. A part that cannot be read (no `steps` list, or
-    `subagent_trajectories` holding anything but trajectories) is a
-    `TypeError`: closed-book compliance cannot be verified past it.
+    ATIF 1.x nests subagent trajectories recursively under
+    `subagent_trajectories`. `subagent` is `None` for the top level trajectory
+    and `/`-joined trajectory IDs for nested ones. Raises `TypeError` if any
+    trajectory is malformed so closed book compliance cannot be skipped.
     """
     where = "trajectory" if subagent is None else f"subagent trajectory {subagent}"
     steps = trajectory.get("steps")
@@ -421,11 +420,8 @@ def trajectory_steps(
 
 
 def scan_trajectory(trajectory: Mapping[str, Any]) -> list[NetworkViolation]:
-    """Find web tool use, URLs in tool arguments, and network shell commands.
-
-    Covers the agent's own steps and those of every embedded subagent
-    trajectory (`trajectory_steps`).
-    """
+    """Scans a trajectory and embedded subagents for web tools, URLs, and
+    network shell commands."""
     violations: list[NetworkViolation] = []
     for subagent, steps in trajectory_steps(trajectory):
         for index, step in enumerate(steps):
@@ -480,7 +476,7 @@ def scan_trajectory(trajectory: Mapping[str, Any]) -> list[NetworkViolation]:
 def check_trajectory(
     path: Path | None,
 ) -> tuple[CheckResult, list[NetworkViolation], str | None]:
-    """Scan the ATIF trajectory. A missing or unreadable trajectory is `error`."""
+    """Scans the ATIF trajectory. Missing or unreadable trajectories record `error`."""
     name = "network"
     if path is None or not path.is_file():
         where = str(path) if path is not None else "(none given)"
@@ -489,7 +485,7 @@ def check_trajectory(
                 name,
                 "error",
                 f"agent trajectory not found at {where}; "
-                "closed-book compliance cannot be verified",
+                "closed book compliance cannot be verified",
             ),
             [],
             None,
@@ -563,9 +559,10 @@ def grade_question(
     judge: Judge,
     config: ScoringConfig,
 ) -> tuple[QuestionGrade, list[dict[str, Any]]]:
-    """Judge every criterion of one question, requirements and penalties alike.
+    """Grades every requirement and penalty criterion for one question.
 
-    Judge failures become `error` verdicts, whatever the kind of the criterion.
+    Any judge failure records `error` verdicts across all criteria of the
+    question.
     """
     question = q.question
     criteria = q.criteria()
@@ -654,7 +651,7 @@ def grade_submission(
     scoring: ScoringConfig | None = None,
     rubrics_sha256: str = "",
 ) -> GradeRun:
-    """Grade a submission directory in memory. Pure: writes nothing."""
+    """Grades a submission directory in memory without writing output files."""
     config = scoring or ScoringConfig()
     submission_dir = submission_dir.resolve()
     json_check, entries = check_output_json(submission_dir / OUTPUT_JSON, rubrics)
@@ -737,7 +734,7 @@ def grade_submission(
 
 
 def reward_json(grade: TaskGrade) -> dict[str, float]:
-    """Harbor reads `reward` as the headline metric; all values are numeric."""
+    """Builds the numeric `reward.json` payload read by Harbor."""
     return {
         "reward": grade.score,
         "score": grade.score,
@@ -749,10 +746,10 @@ def reward_json(grade: TaskGrade) -> dict[str, float]:
 def _criterion_detail(
     result: CriterionResult, texts: Mapping[str, str], config: ScoringConfig
 ) -> dict[str, Any]:
-    """One criterion as `value * weight`, its share of the question's credit.
+    """Formats one criterion as `value * weight` for `reward-details.json`.
 
-    A penalty has a negative weight and the value 1 when the answer commits
-    the error, so the products of a question add up to credit minus penalties.
+    Penalties carry a negative weight and value 1 when committed, so summing
+    products across a question equals credit minus penalties.
     """
     text = texts.get(result.criterion_id, result.criterion_id)
     weight = config.weight(result.importance)
@@ -774,7 +771,7 @@ def _criterion_detail(
 def reward_details(
     run: GradeRun, config: ScoringConfig | None = None
 ) -> dict[str, Any]:
-    """Per-criterion tree in the format `harbor view` renders."""
+    """Builds the criterion tree rendered by `harbor view`."""
     config = config or ScoringConfig()
     grade = run.grade
     texts: dict[str, str] = {}
@@ -814,7 +811,7 @@ def reward_details(
 
 
 def write_outputs(run: GradeRun, out_dir: Path) -> None:
-    """Write grade.json, reward.json, reward-details.json, Rscript logs, judge logs."""
+    """Writes `grade.json`, `reward.json`, `reward-details.json`, and logs."""
     out_dir.mkdir(parents=True, exist_ok=True)
     grade = run.grade
     (out_dir / "grade.json").write_text(
@@ -853,7 +850,8 @@ def write_outputs(run: GradeRun, out_dir: Path) -> None:
 
 
 def resolve_trajectory(submission_dir: Path, explicit: Path | None) -> Path | None:
-    """Explicit path, else `<submission>/trajectory.json`, else Harbor's default."""
+    """Resolves the trajectory path from `explicit`, `<submission>/trajectory.json`,
+    or Harbor's default location."""
     if explicit is not None:
         return explicit
     local = submission_dir / TRAJECTORY_JSON
@@ -873,7 +871,7 @@ def grade_directory(
     rscript_timeout_sec: float = DEFAULT_RSCRIPT_TIMEOUT_SEC,
     scoring: ScoringConfig | None = None,
 ) -> GradeRun:
-    """Load rubrics, grade, and write all outputs to `out_dir`."""
+    """Loads rubrics, grades `submission_dir`, and writes all outputs to `out_dir`."""
     from trialdesignbench.dataset import load_rubrics
 
     rubrics = load_rubrics(rubrics_path)
@@ -892,5 +890,5 @@ def grade_directory(
 
 
 def blocking_failures(checks: Sequence[CheckResult]) -> list[CheckResult]:
-    """Checks that gate the reward and did not pass."""
+    """Returns blocking checks whose status is not `pass`."""
     return [c for c in checks if c.blocking and c.status != "pass"]

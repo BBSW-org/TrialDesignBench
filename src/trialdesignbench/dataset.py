@@ -1,14 +1,14 @@
-"""Import curated intake JSON into the canonical, versioned dataset format.
+"""Imports curated intake JSON into the canonical, versioned dataset format.
 
-Layout written by `import_intake`:
+Directory layout written by `import_intake`:
 
     <dataset_dir>/
       dataset.json          DatasetManifest
       <task_id>/
-        task.json           TaskRecord (agent-visible)
-        document.md         protocol/SAP text, when available
-        images/             figures the document links to, when it has any
-        rubrics.json        RubricSet (hidden from the agent)
+        task.json           TaskRecord (visible to agents)
+        document.md         Protocol or SAP text, when available
+        images/             Figures linked in document.md, when present
+        rubrics.json        RubricSet (hidden from agents)
 """
 
 from __future__ import annotations
@@ -67,17 +67,18 @@ class DatasetError(ValueError):
 
 
 def task_id_from_trial_id(trial_id: str) -> str:
-    """Filesystem- and registry-safe slug for a trial identifier.
+    """Returns a slug safe for filesystems and container registries.
 
-    `10.1200_jco-24-01818` -> `10-1200-jco-24-01818`. A leading URL scheme
-    and `doi.org/` are dropped so DOI spellings map to the same slug.
+    Converts `10.1200_jco-24-01818` to `10-1200-jco-24-01818` and strips any
+    leading URL scheme and `doi.org/` prefix so DOI variants normalize to the
+    same slug.
     """
     text = trial_id.strip().lower()
     text = re.sub(r"^[a-z]+://", "", text)
     text = re.sub(r"^(dx\.)?doi\.org/", "", text)
     slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
     if not slug:
-        raise DatasetError(f"Cannot derive a task id from trial id {trial_id!r}")
+        raise DatasetError(f"Cannot derive a task ID from trial ID {trial_id!r}")
     return slug
 
 
@@ -105,7 +106,7 @@ class IntakeSubmission:
 
 
 def read_intake(path: Path) -> IntakeSubmission:
-    """Read and minimally validate one curated intake JSON file."""
+    """Reads and validates basic structure of one curated intake JSON file."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -117,14 +118,14 @@ def read_intake(path: Path) -> IntakeSubmission:
             raise DatasetError(f"{path}: missing required field {key!r}")
     prompts = (data.get("comparison") or {}).get("prompts")
     if not isinstance(prompts, list) or not prompts:
-        raise DatasetError(f"{path}: comparison.prompts must be a non-empty list")
+        raise DatasetError(f"{path}: comparison.prompts must be a nonempty list")
     return IntakeSubmission(path=path, sha256=sha256_file(path), data=data)
 
 
 def select_submissions(
     submissions: Sequence[IntakeSubmission], username: str | None = None
 ) -> dict[str, tuple[IntakeSubmission, int]]:
-    """Pick one submission per task: latest `submittedAt`, or the given user's."""
+    """Selects one submission per task: latest `submittedAt`, or by `username`."""
     by_task: dict[str, list[IntakeSubmission]] = {}
     for sub in submissions:
         by_task.setdefault(sub.task_id, []).append(sub)
@@ -151,7 +152,7 @@ def _dimension_slug(dimension: str) -> str:
 def convert_prompts(
     sub: IntakeSubmission,
 ) -> tuple[tuple[Question, ...], tuple[QuestionRubrics, ...]]:
-    """Split intake prompts into agent-visible questions and hidden rubrics."""
+    """Splits intake prompts into questions visible to agents and hidden rubrics."""
     prompts = sub.data["comparison"]["prompts"]
     questions: list[Question] = []
     graded: list[QuestionRubrics] = []
@@ -160,9 +161,9 @@ def convert_prompts(
         where = f"{sub.path}: prompts[{idx}]"
         qid = p.get("id")
         if not qid or not isinstance(qid, str):
-            raise DatasetError(f"{where}: missing question id")
+            raise DatasetError(f"{where}: missing question ID")
         if qid in seen:
-            raise DatasetError(f"{where}: duplicate question id {qid!r}")
+            raise DatasetError(f"{where}: duplicate question ID {qid!r}")
         seen.add(qid)
         qtype = p.get("question_type")
         if qtype not in _QUESTION_TYPES:
@@ -215,8 +216,8 @@ def convert_prompts(
             )
         if not any(c.scoring == CREDIT for r in rubrics for c in r.criteria):
             raise DatasetError(
-                f"{where}: question {qid} has no `{CREDIT}` criteria; without a "
-                "requirement it has nothing to earn and cannot be scored"
+                f"{where}: question {qid} has no `{CREDIT}` criteria; a question "
+                "needs at least one requirement to be scored"
             )
         questions.append(question)
         graded.append(QuestionRubrics(question=question, rubrics=tuple(rubrics)))
@@ -224,7 +225,7 @@ def convert_prompts(
 
 
 def find_document(documents_dir: Path | None, sub: IntakeSubmission) -> Path | None:
-    """Locate `<task_id>.md`, `<trial_id>.md`, or `<intake stem>.md`."""
+    """Locates `<task_id>.md`, `<trial_id>.md`, or `<intake stem>.md`."""
     if documents_dir is None:
         return None
     names = [
@@ -240,22 +241,22 @@ def find_document(documents_dir: Path | None, sub: IntakeSubmission) -> Path | N
 
 
 def linked_figures(document: str) -> tuple[str, ...]:
-    """File names of the figures a document links to under `images/`."""
+    """Returns filenames of figures linked under `images/` in `document`."""
     return tuple(sorted(set(_FIGURE_LINK.findall(document))))
 
 
 def missing_figures(task_dir: Path) -> tuple[str, ...]:
-    """Figures `document.md` links to that are not in the task's `images/`."""
+    """Returns linked figure filenames absent from `task_dir/images/`."""
     document = (task_dir / DOCUMENT_FILE).read_text(encoding="utf-8")
     images = task_dir / IMAGES_DIR
     return tuple(n for n in linked_figures(document) if not (images / n).is_file())
 
 
 def _copy_figures(document: Path, task_dir: Path) -> None:
-    """Replace the task's `images/` with the linked figures found beside `document`.
+    """Copies linked figures from `images/` beside `document` into `task_dir`.
 
-    Figures that are not there are skipped here; `check_dataset` and
-    `build_tasks` report them.
+    Missing figures are skipped here and reported by `check_dataset` and
+    `build_tasks`.
     """
     source, images = document.parent / IMAGES_DIR, task_dir / IMAGES_DIR
     text = (task_dir / DOCUMENT_FILE).read_text(encoding="utf-8")
@@ -374,19 +375,19 @@ def _load(path: Path, model: Any) -> Any:
 
 
 def load_task(task_dir: Path) -> TaskRecord:
-    """Load a `task.json`."""
+    """Loads `task.json` from `task_dir`."""
     record: TaskRecord = _load(task_dir / TASK_FILE, TaskRecord)
     return record
 
 
 def load_rubrics(path: Path) -> RubricSet:
-    """Load a `rubrics.json`."""
+    """Loads a `rubrics.json` file."""
     rubrics: RubricSet = _load(path, RubricSet)
     return rubrics
 
 
 def load_manifest(dataset_dir: Path) -> DatasetManifest:
-    """Load a `dataset.json`."""
+    """Loads `dataset.json` from `dataset_dir`."""
     manifest: DatasetManifest = _load(dataset_dir / DATASET_FILE, DatasetManifest)
     return manifest
 
@@ -394,13 +395,13 @@ def load_manifest(dataset_dir: Path) -> DatasetManifest:
 def load_dataset(
     dataset_dir: Path, task_ids: Iterable[str] | None = None
 ) -> tuple[DatasetManifest, list[tuple[TaskRecord, RubricSet]]]:
-    """Load the manifest and (task, rubrics) pairs, optionally a subset."""
+    """Loads the dataset manifest and `(TaskRecord, RubricSet)` pairs."""
     manifest = load_manifest(dataset_dir)
     known = [e.task_id for e in manifest.tasks]
     wanted = list(task_ids) if task_ids else known
     unknown = sorted(set(wanted) - set(known))
     if unknown:
-        raise DatasetError(f"Unknown task ids: {unknown}")
+        raise DatasetError(f"Unknown task IDs: {unknown}")
     tasks = []
     for task_id in wanted:
         task_dir = dataset_dir / task_id
@@ -409,7 +410,7 @@ def load_dataset(
 
 
 def check_dataset(dataset_dir: Path) -> list[str]:
-    """Return every problem found. An empty list means the dataset is usable."""
+    """Validates `dataset_dir` and returns a list of problems (empty if valid)."""
     problems: list[str] = []
     try:
         manifest = load_manifest(dataset_dir)
@@ -448,7 +449,7 @@ def check_dataset(dataset_dir: Path) -> list[str]:
         visible = [q.id for q in record.questions]
         hidden = [q.question.id for q in rubrics.questions]
         if visible != hidden:
-            problems.append(f"{prefix} question ids differ between task and rubrics")
+            problems.append(f"{prefix} question IDs differ between task and rubrics")
         for q in rubrics.questions:
             if not any(c.scoring == CREDIT for _, c in q.criteria()):
                 problems.append(f"{prefix} {q.question.id} has no `{CREDIT}` criteria")
@@ -458,7 +459,7 @@ def check_dataset(dataset_dir: Path) -> list[str]:
 def attach_document(
     dataset_dir: Path, task_id: str, document: Path, *, source: str | None = None
 ) -> DatasetManifest:
-    """Add or replace a task's source document and figures; refresh digests."""
+    """Adds or replaces a task's source document and figures, then refreshes digests."""
     manifest = load_manifest(dataset_dir)
     task_dir = dataset_dir / task_id
     record = load_task(task_dir)

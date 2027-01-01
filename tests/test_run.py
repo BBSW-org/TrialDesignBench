@@ -108,8 +108,7 @@ def test_dry_run_job_yaml(tasks_dir: Path, tmp_path: Path, model: str) -> None:
     assert job["n_concurrent_trials"] == 2
     assert job["environment"] == {"type": "docker"}
     (agent,) = job["agents"]
-    # The plugin class, never Harbor's agent name (a valid name wins over
-    # import_path in Harbor's factory and would bypass the plugin).
+    # Use import_path instead of name (a valid name bypasses the plugin).
     assert agent["import_path"] == "tdb_harbor_agents:ClaudeCode"
     assert "name" not in agent
     assert agent["model_name"] == model
@@ -120,8 +119,7 @@ def test_dry_run_job_yaml(tasks_dir: Path, tmp_path: Path, model: str) -> None:
     assert agent["env"]["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
     assert agent["env"]["DISABLE_TELEMETRY"] == "1"
     assert "mcp_servers" not in agent
-    # Harbor keeps its hands off an allowlist the run lists itself: the agent
-    # entry repeats the list of the task copies and adds nothing to it.
+    # Repeating the task allowlist prevents Harbor from adding env hosts.
     assert agent["extra_allowed_hosts"] == task_policy(p)[0] == ["api.anthropic.com"]
     assert "extra_allowed_hosts" not in job["environment"]
     assert "model_api_key_name" not in agent and "base_url" not in agent
@@ -245,7 +243,7 @@ def test_opencode_providers(
         None if provider.harbor_credential else key
     )
     assert "sk-test" not in p.job_yaml.read_text()
-    # The CLI is in the image: setup reaches nothing the agent phase cannot.
+    # The CLI is preinstalled, so setup needs no extra hosts beyond agent phase.
     assert task_policy(p) == ([host], [host])
     assert agent["extra_allowed_hosts"] == [host]
     assert not p.manifest.agents[0].setup_hosts
@@ -284,7 +282,7 @@ def test_effort_sets_the_agent_kwarg(
     assert p.manifest.agents[0].effort is None
     assert any("reasoning effort" in w and "--effort" in w for w in p.warnings)
 
-    # Claude Code and OpenCode silently ignore unknown levels: refuse first.
+    # Reject unknown effort levels before launch (Claude Code drops them).
     with pytest.raises(RunError, match="does not accept --effort 'bogus'"):
         plan(tasks_dir, tmp_path, [AgentRequest(profile.name, model, effort="bogus")])
 
@@ -551,7 +549,7 @@ def test_canary_uses_setup_hosts(tasks_dir: Path, tmp_path: Path) -> None:
     config = tomllib.loads((canary / "task.toml").read_text())
     assert config["agent"]["allowed_hosts"] == ["api.x.ai"]
     assert "x.ai" in config["environment"]["allowed_hosts"]
-    # Real agents do not run the agent-phase probe.
+    # Real agents do not run the agent phase probe.
     assert (canary / "solution" / "solve.sh").read_text().strip().endswith("echo OK")
 
 
@@ -617,7 +615,7 @@ def _canary_job(jobs_dir: Path, recorded: Path) -> Path:
 
 
 def test_regrade_adds_the_canary_task_the_job_ran(tmp_path: Path) -> None:
-    """Built tasks have no canary task, and Harbor wants one for its trial."""
+    """Appends the job's canary task because built tasks omit it."""
     canary = tmp_path / "jobs" / "j1.tasks" / CANARY_TASK_ID
     canary.mkdir(parents=True)
     job = _canary_job(tmp_path / "jobs", canary)
@@ -626,7 +624,7 @@ def test_regrade_adds_the_canary_task_the_job_ran(tmp_path: Path) -> None:
     cmd = regrade_command(job, rebuilt)
     assert cmd[4:8] == ["-p", str(rebuilt), "-p", str(canary)]
 
-    # Tasks that already hold a canary task are passed alone.
+    # Built task directories that already include a canary task are passed alone.
     (rebuilt / CANARY_TASK_ID).mkdir()
     assert regrade_command(job, rebuilt).count("-p") == 1
 

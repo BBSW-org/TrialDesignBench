@@ -1,18 +1,18 @@
-"""Network canary: a Harbor task that proves the egress policy is enforced.
+"""Network canary task for verifying container egress enforcement.
 
-The canary uses the same two-phase policy as benchmark tasks: an
+The canary uses the same two phase network policy as benchmark tasks: an
 `[environment]` baseline for agent setup (model API hosts plus any install
 hosts) and an `[agent]` allowlist for `agent.run()` (model API hosts only).
 
-- The setup probe runs as the environment healthcheck, inside the agent
-  container after Harbor has applied the baseline. It records whether
-  blocked URLs are unreachable and whether each model API host connects.
-- With `agent_probe=True` (Harbor's `oracle` agent, `tdb env check
-  --canary`), `solution/solve.sh` repeats the probe during the agent phase
-  and also requires the install hosts to be blocked there.
+- The setup probe runs as the environment healthcheck inside the agent
+  container after Harbor applies the baseline. It records whether blocked URLs
+  fail and whether each model API host connects.
+- When `agent_probe=True` (used by `tdb env check --canary` with Harbor's
+  `oracle` agent), `solution/solve.sh` repeats the probe during the agent phase
+  and checks that setup install hosts are blocked there.
 
-The verifier turns the probe results into reward 1 (policy holds) or 0.
-`tdb report` refuses to report a job whose canary did not score 1.
+The verifier outputs reward 1 when all checks pass and 0 otherwise.
+`tdb report` exits with an error if a job's canary did not score 1.
 """
 
 from __future__ import annotations
@@ -123,12 +123,13 @@ def write_canary_task(
     setup_hosts: Sequence[str] = (),
     agent_probe: bool = False,
 ) -> Path:
-    """Write the canary task into `dest/network-canary` and return its path.
+    """Writes the canary task into `dest/network-canary` and returns its path.
 
-    `agent_hosts` are the model API hosts allowed in both phases;
-    `setup_hosts` are added to the setup baseline only. `agent_probe` makes
-    `solution/solve.sh` probe the agent phase, which only Harbor's `oracle`
-    agent runs; the verifier then requires that result too.
+    `agent_hosts` are the model API hosts allowed in both phases, and
+    `setup_hosts` are added to the setup baseline only. Setting
+    `agent_probe=True` makes `solution/solve.sh` run a second probe during the
+    agent phase (used by Harbor's `oracle` agent), and instructs the verifier
+    to check both results.
     """
     task = dest / CANARY_TASK_ID
     (task / "environment").mkdir(parents=True, exist_ok=True)
@@ -137,8 +138,8 @@ def write_canary_task(
     environment_hosts = sorted({*agent_hosts, *setup_hosts})
     setup_only = sorted(set(setup_hosts) - set(agent_hosts))
     probe = _probe_script(RESULT_PATH, BLOCKED_URLS, agent_hosts)
-    # The setup probe is embedded in the healthcheck so it runs under the
-    # baseline before the agent starts; nothing is uploaded into /app.
+    # Embed the setup probe in the healthcheck so it runs under the baseline
+    # before the agent starts without placing extra files in /app.
     healthcheck = f"bash -c {shlex.quote(probe)}"
     toml = "\n\n".join(
         [
@@ -149,7 +150,7 @@ def write_canary_task(
                     "name": CANARY_TASK_NAME,
                     "version": "1.0.0",
                     "description": (
-                        "Asserts the closed-book network policy is enforced."
+                        "Checks that the closed book network policy is enforced."
                     ),
                     "keywords": ["canary"],
                 },
@@ -209,10 +210,10 @@ def write_canary_task(
 
 
 def canary_result(trial_dir: Path) -> tuple[bool, list[str]]:
-    """Read a canary trial's verifier output: (passed, reasons)."""
+    """Reads a canary trial's verifier output and returns `(passed, reasons)`."""
     path = trial_dir / "verifier" / "canary.json"
     if not path.is_file():
-        return False, [f"no canary verdict at {path}"]
+        return False, [f"no canary result at {path}"]
     data = json.loads(path.read_text())
     reasons = [str(r) for r in data.get("reasons", [])]
     return not reasons, reasons

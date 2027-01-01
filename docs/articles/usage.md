@@ -1,24 +1,24 @@
 # Overview
 
-`trialdesignbench` is a thin evaluation framework. It owns the task schema,
-task materialization, the grader, scoring rules, aggregation, and provenance.
-[Harbor](https://github.com/harbor-framework/harbor) is the execution backend:
-it runs first-party agent harnesses (Claude Code, Codex CLI, Grok Build,
-OpenCode; see [Agents](agents.md)) inside Docker with concurrency, retries,
-trajectories, and token accounting.
+`trialdesignbench` defines the task schema, task materialization, grader,
+scoring rules, aggregation, and provenance for TrialDesignBench.
+[Harbor](https://github.com/harbor-framework/harbor) executes agent harnesses
+(Claude Code, Codex CLI, Grok Build, and OpenCode; see [Agents](agents.md))
+inside Docker with concurrency, retries, trajectories, and token accounting.
 
-The two tools meet only through files:
+`trialdesignbench` integrates with Harbor through files:
 
-- the Harbor task directory format (`task.toml`, `instruction.md`,
-  `environment/`, `tests/`),
-- a generated `job.yaml` passed to `harbor run -c`,
-- the job directory Harbor writes (`result.json`, `verifier/reward.json`,
-  `verifier/reward-details.json`, `agent/trajectory.json`).
+- Harbor task directories (`task.toml`, `instruction.md`, `environment/`, and
+  `tests/`)
+- A generated `job.yaml` passed to `harbor run -c`
+- The job directory Harbor writes (`result.json`, `verifier/reward.json`,
+  `verifier/reward-details.json`, and `agent/trajectory.json`)
 
-`trialdesignbench` never imports Harbor, so the core package stays light.
-Harbor is an optional extra. Both require Python 3.12+.
+Core modules do not import Harbor, so the base package stays minimal. Install
+Harbor through the optional extra `trialdesignbench[harbor]`. Both packages
+require Python 3.12+.
 
-## Pipeline
+## Evaluation pipeline
 
 ```mermaid
 flowchart TD
@@ -29,32 +29,35 @@ flowchart TD
   job -->|"tdb regrade<br/>(harbor job regrade)"| job
 ```
 
-Grading is decoupled from inference. `tdb grade` is a pure function of the
-submission artifacts, the hidden rubrics, and the judge configuration, so it
-runs identically inside Harbor's verifier container, standalone on any
-directory with `output.json` and `output.R`, and in tests.
+Grading runs independently of inference. `tdb grade` takes submission
+artifacts, hidden rubrics, and judge settings, and runs the same checks and
+scoring inside Harbor's verifier container, standalone on any directory
+containing `output.json` and `output.R`, and in tests.
 
 ## Quick start
 
+Run these commands in sequence to import a dataset, build the image and tasks,
+evaluate an agent, and generate a report:
+
 ```bash
-# 1. Canonical dataset from curated submissions (+ protocol/SAP Markdown)
+# 1. Import curated submissions and protocol or SAP Markdown
 uv run tdb dataset import \
 	data/json/*.json \
 	--out tmp/dataset \
 	--documents path/to/docs
 uv run tdb dataset check tmp/dataset
 
-# 2. Shared environment image (R, pinned CRAN snapshot, agent CLIs, skills)
+# 2. Build and verify the shared environment image
 uv run tdb env build
 uv run tdb env check --canary
 
-# 3. Harbor tasks
+# 3. Materialize Harbor tasks
 uv run tdb build \
 	tmp/dataset \
 	--out tmp/tasks
 
-# 4. Run agents (needs `trialdesignbench[harbor]`)
-export ANTHROPIC_API_KEY=... # the agent's model API key and the judge's key
+# 4. Run an agent (requires trialdesignbench[harbor])
+export ANTHROPIC_API_KEY=... # API key for the agent and default judge
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent claude-code \
@@ -63,25 +66,28 @@ uv run tdb run \
 	--n-attempts 3 \
 	--canary
 
-# 5. Aggregate
+# 5. Aggregate trial results
 uv run tdb report \
 	"jobs/<job-name>" \
 	--format md
 ```
 
-Each step has its own article:
+Each stage has a dedicated guide:
 
-- [Dataset](dataset.md): intake import, the canonical format, documents.
-- [Environment](environment.md): the shared image and the network policy.
-- [Build](build.md): Harbor task materialization.
-- [Agents](agents.md): supported agents, credentials, reasoning effort,
-  closed-book settings.
-- [Closed book](closed-book.md): how egress control works, which agent web
-  tools run provider-side, and why some agents are refused.
-- [Run](run.md): `job.yaml`, network allowlists, matrices, regrading.
-- [Grade](grade.md): deterministic checks, rubric judging, scoring.
-- [Judge](judge.md): judge model, credentials, and network access.
-- [Calibration](calibration.md): measuring a judge against reviewers'
-  verdicts on fixed answers.
+- [Dataset](dataset.md): intake import, canonical layout, documents, and rubric
+  criteria.
+- [Environment](environment.md): shared image contents, pins, and network
+  policy.
+- [Build](build.md): Harbor task materialization and `task.toml` configuration.
+- [Agents](agents.md): supported agents, credentials, reasoning effort, and
+  closed book settings.
+- [Closed book](closed-book.md): egress enforcement, hosted web tools, and why
+  certain agents are unsupported.
+- [Run](run.md): `job.yaml`, network allowlists, matrices, and regrading.
+- [Grade](grade.md): deterministic checks, rubric judging, and scoring rules.
+- [Judge](judge.md): judge models, credentials, and verifier network access.
+- [Calibration](calibration.md): testing a judge against reviewer verdicts on
+  fixed answers.
 - [Report](report.md): aggregation and leaderboards.
-- [Reproducibility](reproducibility.md): what is pinned and recorded.
+- [Reproducibility](reproducibility.md): pinned components and recorded
+  provenance.

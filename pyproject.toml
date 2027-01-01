@@ -1,7 +1,7 @@
 [project]
 name = "trialdesignbench"
 version = "1.7.3"
-description = "Evaluate whether AI agents can create efficient, reproducible, and safe clinical trial design"
+description = "Evaluate whether AI agents can create efficient, reproducible, and safe clinical trial designs"
 authors = [{ name = "Nan Xiao", email = "me@nanx.me" }]
 dependencies = ["pydantic>=2.13.4", "rich>=15.0.0", "typer>=0.25.1"]
 readme = "README.md"
@@ -30,16 +30,16 @@ classifiers = [
 requires-python = ">= 3.12"
 
 [project.optional-dependencies]
-# Rubric judge SDKs, one extra per model provider (`judge-<provider>`, the
-# naming rule in `trialdesignbench.judge`). `judge` installs all of them, so
-# the shared image can serve whichever judge a task selects. The
-# `opencode-go` judge uses the standard library and needs no extra.
+# Rubric judge SDKs, one extra per model provider (`judge-<provider>`, matching
+# the convention in `trialdesignbench.judge`). `judge` installs all SDKs so the
+# shared image supports any judge backend. `opencode-go` uses only the standard
+# library and needs no extra.
 judge-anthropic = ["anthropic>=1.8.0"]
 judge-openai = ["openai>=2.54.0"]
 judge-xai = ["xai-sdk>=1.20.0"]
 judge = ["trialdesignbench[judge-anthropic,judge-openai,judge-xai]"]
-# Harbor runs agents in Docker (`tdb run`, `tdb regrade`). It is an optional
-# extra so the core package stays light.
+# Harbor runs agents in Docker (`tdb run`, `tdb regrade`) and stays optional
+# to keep core dependencies minimal.
 harbor = ["harbor==0.31.0"]
 
 [project.scripts]

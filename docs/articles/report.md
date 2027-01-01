@@ -12,48 +12,51 @@ uv run tdb report \
 
 ## Inputs
 
-- **Harbor job directories.** Each trial's `result.json` and
-  `verifier/grade.json` are read. A trial without a readable `grade.json`
-  is an errored trial and scores 0: `reward.json` alone does not say which
-  rules produced its number. The job's `config.json` defines the expected
-  tasks.
-- **Standalone directories** of `<task_id>/grade.json` produced by `tdb grade`
-  with no Harbor involved. The directory name is used as the model label, so
-  external submissions sit on the same leaderboard.
+`tdb report` accepts two kinds of directories:
 
-Every grade must carry the scoring version of the installed package. A
-grade scored under another version stops the report with an error, because
-scores that follow different rules are not comparable. Regrade the job with
-[`tdb regrade`](run.md#regrade) and tasks built by the installed version, or
-report it with the package version that graded it.
+- Harbor job directories: reads each trial's `result.json` and
+  `verifier/grade.json`. A trial without a readable `grade.json` counts as an
+  errored trial with score 0, because `reward.json` does not record which
+  scoring rules produced its number. The job's `config.json` defines the
+  expected task set.
+- Standalone grade directories: reads `<task_id>/grade.json` files produced by
+  `tdb grade` without Harbor. The directory name becomes the model label so
+  external submissions appear on the same leaderboard.
+
+Every input grade must match the installed package's scoring version. If a
+grade uses a different scoring version, `tdb report` exits with an error
+because scores from different rule versions are not comparable. Regrade the job
+with [`tdb regrade`](run.md#regrade) using tasks built by the installed
+package, or generate the report with the package version that originally graded
+it.
 
 ## Aggregation
 
-Trials are grouped by agent × model × effort × task. The effort level is
-read from each trial's recorded agent kwargs (`reasoning_effort`, or
-`variant` in jobs run with OpenCode 1.x); trials that ran at the harness
-default, and all standalone directories, are labelled `default`. The agent
-is the name given to `tdb run --agent`: Harbor records its OpenCode 2 adapter
-as `opencode-v2`, which reports show as `opencode`, on the same rows as
-trials of OpenCode 1.x from earlier jobs.
+`tdb report` groups trials by agent, model, effort, and task. It reads the
+effort level from each trial's agent kwargs (`reasoning_effort`, or `variant`
+for earlier OpenCode 1.x jobs). Trials run at the harness default and all
+standalone directories receive the label `default`. Agent names match
+`tdb run --agent`: Harbor records its OpenCode 2 adapter as `opencode-v2`,
+which `tdb report` maps back to `opencode` so OpenCode 2 and earlier OpenCode
+1.x trials appear under the same agent name.
 
-- Per task: mean, min, and max score over attempts, and "all attempts pass"
-  (every attempt scores at least `--threshold`, a pass^k style metric).
-- Per agent × model × effort: `mean_score` is the mean over **all expected tasks**;
-  tasks never attempted count as 0 and are listed as missing. Trials that
-  errored (agent crash, no verifier output, grade status `error`) score 0 and
-  are listed.
-- Breakdowns by question type, design element, and rubric dimension are the
-  mean of the per-trial rubric breakdowns.
-- `rubric_penalty` is the mean rubric score the trials lost to `Deduct`
-  criteria (see [Grade](grade.md#scoring-scoring_version-2)).
-- Token and cost totals come from each trial's trajectory `final_metrics`,
-  falling back to Harbor's `agent_result`.
+- Per task metrics: mean, minimum, and maximum score across attempts, plus
+  whether all attempts meet `--threshold` (a pass^k style metric).
+- Agent, model, and effort metrics: `mean_score` averages over all expected
+  tasks. Unattempted tasks score 0 and appear as missing. Errored trials (agent
+  crash, missing verifier output, or grade status `error`) score 0 and appear
+  in the error list.
+- Breakdowns: averages of trial rubric breakdowns by question type, design
+  element, and rubric dimension.
+- Penalty tracking: `rubric_penalty` reports the mean rubric score lost to
+  `Deduct` criteria (see [Grade](grade.md#scoring)).
+- Usage totals: token and cost totals come from each trial trajectory's
+  `final_metrics`, falling back to Harbor's `agent_result`.
 
-Every trial with a non-`graded` status or network violations is listed with
-its reasons.
+Any trial with a status other than `graded`, or with network violations, is
+listed with its failure reasons.
 
 ## Canary
 
-If a job contains a network canary trial that did not pass, `tdb report`
-refuses to report and exits with an error. Canary trials are never scored.
+If a job includes a network canary trial that did not pass, `tdb report` exits
+with an error. Canary trials are excluded from benchmark scores.

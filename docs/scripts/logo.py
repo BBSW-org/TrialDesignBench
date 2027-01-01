@@ -32,7 +32,7 @@ ASSETS = HERE.parent / "assets"
 FONT = HERE / "BarlowCondensed-Medium.ttf"
 WORDMARK = "TrialDesignBench"
 
-# Palette: apricot -> coral -> plum.
+# Palette: apricot, coral, and plum.
 RING = "#FBF7F4"
 BORDER = ("#FFB25C", "#EF5B5B", "#6A1F4F")
 INNER = ("#FFFDFB", "#F8E4DC")
@@ -82,7 +82,7 @@ def gradient(name: str, stops: Sequence[str], start: Point, end: Point) -> str:
 
 
 def hexagon(center: Point, apothem: float, radius: float) -> str:
-    """Path of a pointy-top hexagon with rounded corners."""
+    """Returns the SVG path for a hexagon with a pointed top and rounded corners."""
     cx, cy = center
     circumradius = apothem * 2 / math.sqrt(3)
     vertices = [
@@ -298,7 +298,7 @@ def logo() -> str:
 
 
 def favicon() -> str:
-    """Bolder, text-free badge that stays legible at 16 to 32 pixels."""
+    """Renders a bolder badge without text that stays legible at 16 to 32 pixels."""
     b = Badge(apothem=86, radius=24, ring=9, border=16)
     curves = pattern(
         b.center,

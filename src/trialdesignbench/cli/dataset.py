@@ -30,14 +30,15 @@ def import_(
         Path | None,
         typer.Option(
             "--documents",
-            help="Directory with `<task_id>.md` / `<trial_id>.md` source documents "
-            "and the figures they link to in `images/`.",
+            help="Directory containing `<task_id>.md` or `<trial_id>.md` source "
+            "documents and linked figures in `images/`.",
         ),
     ] = None,
     username: Annotated[
         str | None,
         typer.Option(
-            "--username", help="Use this reviewer's submission, not the latest."
+            "--username",
+            help="Select this reviewer's submission instead of the latest.",
         ),
     ] = None,
     dataset_version: Annotated[
@@ -81,14 +82,14 @@ def import_(
     console.print(f"digest {manifest.digest}")
     if not all(e.has_document for e in manifest.tasks):
         console.print(
-            "[yellow]Some tasks have no source document; `tdb dataset check` will fail "
+            "[yellow]Some tasks have no source document; `tdb dataset check` fails "
             "until one is attached.[/yellow]"
         )
     for e in manifest.tasks:
         if e.has_document and (absent := missing_figures(out / e.task_id)):
             console.print(
                 f"[yellow]{e.task_id}: {len(absent)} linked figure(s) missing; "
-                "`tdb dataset check` will fail.[/yellow]"
+                "`tdb dataset check` fails.[/yellow]"
             )
 
 
@@ -96,7 +97,7 @@ def import_(
 def check(
     dataset_dir: Annotated[Path, typer.Argument(help="Dataset directory.")],
 ) -> None:
-    """Validate a dataset. Exits non-zero on any problem."""
+    """Validate a dataset and exit nonzero on any problem."""
     problems = check_dataset(dataset_dir)
     if problems:
         for p in problems:
@@ -108,13 +109,13 @@ def check(
 @app.command("attach-document")
 def attach(
     dataset_dir: Annotated[Path, typer.Argument(help="Dataset directory.")],
-    task_id: Annotated[str, typer.Argument(help="Task id.")],
-    document: Annotated[Path, typer.Argument(help="Protocol/SAP Markdown file.")],
+    task_id: Annotated[str, typer.Argument(help="Task ID.")],
+    document: Annotated[Path, typer.Argument(help="Protocol or SAP Markdown file.")],
     source: Annotated[
         str | None, typer.Option("--source", help="Provenance note for the document.")
     ] = None,
 ) -> None:
-    """Add or replace a task's source document and its figures (`images/`)."""
+    """Add or replace a task's source document and linked figures (`images/`)."""
     try:
         manifest = attach_document(dataset_dir, task_id, document, source=source)
     except (DatasetError, OSError) as exc:

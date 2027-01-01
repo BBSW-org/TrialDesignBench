@@ -1,22 +1,20 @@
-"""Calibrate a rubric judge against reviewers' verdicts on fixed answers.
+"""Calibrates rubric judges against reviewer labels on fixed answers.
 
-A score is only as good as the judge behind it. A calibration set measures
-one: it holds questions with their rubrics, several answers to each question
-that differ in one respect at a time, and for every answer the verdict
-reviewers expect for each criterion. `calibrate_judges` has a judge grade every
-answer exactly as `tdb grade` does (the same `grade_question`, prompt, and
-voting) and counts how its verdicts compare with the reviewers'.
+A calibration set contains questions with rubrics, multiple answer variants per
+question that vary one property at a time, and expected reviewer verdicts for
+every criterion. `calibrate_judges` evaluates each answer through `tdb grade`'s
+`grade_question` (using the same prompt, response schema, and voting) and
+compares the judge's verdicts against reviewer labels.
 
     <set>/
       <question>/
-        question.json    `CalibrationQuestion`: question, rubrics, source
+        question.json    CalibrationQuestion: question, rubrics, source
         <answer>/
-          output.json    the answer as an agent writes it, with one entry
-          output.R       for a derivation question
-          labels.json    `CalibrationLabels`; the judge never sees it
+          output.json    Single-question answer in agent submission format
+          output.R       Required for derivation questions
+          labels.json    CalibrationLabels, hidden from the judge
 
-The results describe judges, never agents. They are written to their own
-files and no leaderboard reads them.
+Calibration outputs describe judges only and are excluded from `tdb report`.
 """
 
 from __future__ import annotations
@@ -130,8 +128,8 @@ def _load_answer(
 
 
 def load_set(set_dir: Path) -> list[CalibrationAnswer]:
-    """Every answer of a calibration set, or a `CalibrationError` listing
-    everything that is wrong with it."""
+    """Loads and validates all answers in `set_dir`, raising `CalibrationError`
+    listing every validation problem found."""
     if not set_dir.is_dir():
         raise CalibrationError(f"{set_dir} is not a directory")
     problems: list[str] = []
@@ -166,7 +164,7 @@ def load_set(set_dir: Path) -> list[CalibrationAnswer]:
 
 
 def set_info(set_dir: Path, answers: Sequence[CalibrationAnswer]) -> CalibrationSetInfo:
-    """What a report records about the set it ran on."""
+    """Returns metadata summarizing the calibration set."""
     return CalibrationSetInfo(
         name=set_dir.resolve().name,
         digest=digest_tree(set_dir),
@@ -182,12 +180,13 @@ def _rate(numerator: int, denominator: int) -> float | None:
 
 
 def metrics(judgments: Iterable[CalibrationJudgment]) -> CalibrationMetrics:
-    """Count how a group of judgments compares with the expected verdicts.
+    """Computes agreement, false acceptance, false rejection, error, and
+    stability counts over `judgments`.
 
-    `unclear` and `error` are never agreement. A false acceptance is a `pass`
-    where reviewers expect `fail` (for a `Deduct` criterion: an error the
-    judge missed), and a false rejection is a `fail` where they expect `pass`
-    (for a `Deduct` criterion: a penalty the answer did not deserve).
+    `unclear` and `error` verdicts never count as agreement. False acceptance
+    counts `pass` where reviewers expect `fail` (for `Deduct`, a missed error);
+    false rejection counts `fail` where reviewers expect `pass` (for `Deduct`,
+    an unwarranted penalty).
     """
     items = list(judgments)
     pairs = [(j.expected, v) for j in items for v in j.verdicts]
@@ -240,10 +239,10 @@ def calibrate_judges(
     concurrency: int = DEFAULT_CONCURRENCY,
     progress: Callable[[], None] | None = None,
 ) -> CalibrationRun:
-    """Have each judge grade every answer `repeats` times. Writes nothing.
+    """Runs each judge `repeats` times over `set_dir` in memory.
 
-    Every judge sees identical inputs. A judge call that fails is recorded as
-    `error` verdicts, as in grading, and counted.
+    All judges evaluate identical inputs. Failed judge calls record `error`
+    verdicts and are counted in the returned report.
     """
     if repeats < 1:
         raise ValueError("repeats must be >= 1")
@@ -391,7 +390,7 @@ def _cell(text: str) -> str:
 
 
 def render_markdown(report: CalibrationReport) -> str:
-    """Markdown report: one row per judge, then each judge's disagreements."""
+    """Renders a Markdown calibration report with summary tables and disagreements."""
     s = report.calibration_set
     header = "| " + " | ".join(METRICS_COLUMNS) + " |"
     rule = "| --- " * len(METRICS_COLUMNS) + "|"
@@ -400,9 +399,9 @@ def render_markdown(report: CalibrationReport) -> str:
         "",
         (
             f"Set `{s.name}` (digest `{s.digest[:12]}`): {s.questions} question(s), "
-            f"{s.answers} answer(s), {s.labels} labelled criteria. "
-            f"{s.reviewed_answers} of {s.answers} answer(s) have labels agreed by "
-            f"{REVIEWERS_REQUIRED} reviewers."
+            f"{s.answers} answer(s), {s.labels} labeled criteria. "
+            f"{s.reviewed_answers} of {s.answers} answer(s) have labels confirmed "
+            f"by {REVIEWERS_REQUIRED} reviewers."
         ),
         "",
         (
@@ -413,9 +412,9 @@ def render_markdown(report: CalibrationReport) -> str:
         ),
         "",
         (
-            "These figures describe the judge, not an agent, and belong to no "
-            "leaderboard. With a set this small they are descriptive: read the "
-            "counts, not only the rates."
+            "These figures evaluate judges and are excluded from agent "
+            "leaderboards. Read both the raw counts and rates because small "
+            "sets shift percentages quickly."
         ),
         "",
         "| Judge | Votes " + header,
@@ -433,7 +432,7 @@ def render_markdown(report: CalibrationReport) -> str:
             f"## {judge_label(c.judge)}",
             "",
             (
-                f"Prompt sha256 `{c.judge.prompt_sha256[:12]}`, {c.judge.votes} "
+                f"Prompt SHA-256 `{c.judge.prompt_sha256[:12]}`, {c.judge.votes} "
                 f"vote(s), temperature {c.judge.temperature}, SDK version "
                 f"{c.judge.sdk_version}."
             ),

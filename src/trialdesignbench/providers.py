@@ -1,12 +1,12 @@
-"""Model providers: the APIs that agents and rubric judges call.
+"""Model providers called by agents and rubric judges.
 
-A provider is identified by one short kebab-case name, which is the
-`<provider>/` prefix of every model string in TrialDesignBench: `tdb run
---model`, `tdb build --judge-model`, and `TDB_JUDGE_MODEL`. The name fixes
-the API key variable and the exact API host, so the credential check and the
-egress allowlist follow from the model string alone. `trialdesignbench.agents`
-records which providers each agent may call; `trialdesignbench.judge` names
-its judges after them (see the naming rule there).
+Each provider has a short lowercase name (with hyphens between words) that
+forms the `<provider>/` prefix of every model string in TrialDesignBench:
+`tdb run --model`, `tdb build --judge-model`, and `TDB_JUDGE_MODEL`. The name
+determines both the API key variable and the exact API hostname, driving
+credential validation and network allowlists from the model string alone.
+`trialdesignbench.agents` lists the providers each agent supports, and
+`trialdesignbench.judge` names each judge after its provider.
 """
 
 from __future__ import annotations
@@ -17,35 +17,36 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Provider:
-    """A model API used with an API key."""
+    """Configuration for a model API authenticated with an API key."""
 
     name: str
-    """Identifier: the `<provider>/` prefix of model strings (kebab-case)."""
+    """Provider identifier used as the `<provider>/` prefix in model strings."""
     title: str
     """Display name."""
     key_env: str
-    """Host variable holding the API key."""
+    """Host environment variable containing the API key."""
     host: str
-    """Hostname the API is reached at (exact, no wildcards, for allowlists)."""
+    """Exact API hostname for egress allowlists (no wildcards)."""
     harbor_credential: bool = True
-    """True when Harbor's model connection for the provider passes `key_env`
-    to the agent itself. False when Harbor has no mapping for it and would
-    fall back to the default key of the agent's adapter, a key of another
-    provider: `tdb run` then names `key_env` in `agents[].model_api_key_name`,
-    and Harbor passes that variable alone. Either way Harbor reads the value
-    from the host environment at launch, so it is never written to
-    `job.yaml`."""
+    """True when Harbor maps the provider to `key_env` automatically.
+
+    False when Harbor lacks a mapping for the provider and would fall back to
+    the adapter's default key from another provider. In that case, `tdb run`
+    sets `agents[].model_api_key_name` to `key_env` so Harbor forwards only
+    that host environment variable at launch without writing the secret to
+    `job.yaml`.
+    """
 
 
-# Exact hostnames only (no wildcards) so the policy stays portable.
+# Use exact hostnames without wildcards so egress rules remain portable.
 PROVIDERS: Mapping[str, Provider] = {
     p.name: p
     for p in (
         Provider("anthropic", "Anthropic", "ANTHROPIC_API_KEY", "api.anthropic.com"),
         Provider("openai", "OpenAI", "OPENAI_API_KEY", "api.openai.com"),
         Provider("xai", "xAI", "XAI_API_KEY", "api.x.ai"),
-        # OpenCode Go, a subscription gateway with its own model ids; Harbor
-        # only knows the `opencode` (Zen) provider under the same key.
+        # OpenCode Go is a subscription gateway with its own model IDs.
+        # Harbor maps only the `opencode` (Zen) provider to OPENCODE_API_KEY.
         Provider(
             "opencode-go",
             "OpenCode Go",
@@ -58,11 +59,11 @@ PROVIDERS: Mapping[str, Provider] = {
 
 
 def split_model(model: str) -> tuple[str, str]:
-    """`(provider, model_id)` of a `<provider>/<model>` string.
+    """Splits a `<provider>/<model>` string into `(provider, model_id)`.
 
-    Purely syntactic: the first `/` separates the provider, so model ids may
-    contain slashes. `ValueError` when either part is empty. Callers check
-    the provider against the set they accept.
+    Splits on the first `/`, so model IDs can contain slashes. Raises
+    `ValueError` if either part is empty. Callers validate the provider name
+    against the set they accept.
     """
     prefix, sep, rest = model.partition("/")
     if not sep or not prefix or not rest:

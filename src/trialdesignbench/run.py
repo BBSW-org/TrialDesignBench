@@ -1,27 +1,27 @@
-"""Generate a Harbor `job.yaml`, resolve auth, and invoke `harbor run`.
+"""Generates Harbor `job.yaml`, validates auth, and invokes `harbor run`.
 
-Harbor is driven through files only: this module writes task copies and a
-job config, runs the `harbor` CLI, and records a `tdb-run.json` manifest. It
-never imports Harbor. Per-agent settings (hosts, credentials, closed-book
-kwargs) come from `trialdesignbench.agents`.
+Integrates with Harbor through files only: writes task copies and a job
+config, invokes the `harbor` CLI, and records `tdb-run.json`. Core modules do
+not import Harbor. Agent settings (hosts, credentials, and closed book kwargs)
+come from `trialdesignbench.agents`.
 
 Layout for `--jobs-dir J --job-name N`:
 
-    J/N/                job directory owned by Harbor
-      job.yaml          generated config (`harbor run -c`)
+    J/N/                Harbor job directory
+      job.yaml          Generated config (`harbor run -c`)
       tdb-run.json      RunManifest
-    J/N.tasks/          task copies with the agent allowlist filled in
-      harbor-plugin/    tdb_harbor_agents.py, the agent classes Harbor imports
+    J/N.tasks/          Task copies with agent allowlists filled in
+      harbor-plugin/    tdb_harbor_agents.py imported by Harbor
 
-Task copies live beside the job directory because Harbor deletes any
-subdirectory of a job without a `result.json` when a job is resumed.
+Task copies live beside the job directory because Harbor deletes any job
+subdirectory without a `result.json` when resuming a job.
 
-Agents are launched through Harbor's `import_path`, not its agent `name`:
-`job.yaml` names a class in `tdb_harbor_agents`, a copy of
-`trialdesignbench/harbor_agents.py` (Harbor's adapters with the instruction
-kept off exec argv and env, see that module), and `harbor` runs with the
-copy's directory on `PYTHONPATH`. The copy keeps the job runnable from any Harbor
-install, and its digest is recorded in the manifest.
+Agents launch through Harbor's `import_path` instead of `name`: `job.yaml`
+references a class in `tdb_harbor_agents` (copied from
+`trialdesignbench/harbor_agents.py` to keep instructions off exec arguments
+and environment variables), and `harbor` runs with that directory on
+`PYTHONPATH`. Copying the plugin keeps jobs runnable from any Harbor
+environment, and its SHA-256 digest is recorded in `tdb-run.json`.
 """
 
 from __future__ import annotations
@@ -60,15 +60,14 @@ from trialdesignbench.provenance import (
 from trialdesignbench.schema import AgentSpec, HarborPlugin, NetworkPolicy, RunManifest
 
 PLUGIN_DIR = "harbor-plugin"
-"""Subdirectory of the task copies holding the Harbor plugin module."""
+"""Subdirectory of the task copies containing the Harbor plugin module."""
 
 JOB_SCHEMA_VERSION = 2
-"""Harbor `JobConfig` schema the generated `job.yaml` follows (`n_samples`
-replaced `n_attempts` in version 2)."""
+"""Harbor `JobConfig` schema version written to `job.yaml`."""
 
 
 class RunError(RuntimeError):
-    """Raised before launch when a run cannot be configured safely."""
+    """Raised before launch when run configuration or credentials are invalid."""
 
 
 @dataclass(frozen=True)
@@ -77,7 +76,7 @@ class AgentRequest:
     model: str
     version: str | None = None
     effort: str | None = None
-    """Reasoning effort level; `None` or `agents.DEFAULT_EFFORT` keep the
+    """Reasoning effort level; `None` or `agents.DEFAULT_EFFORT` keeps the
     harness default."""
 
 
@@ -87,9 +86,8 @@ def parse_agent_pairs(
     versions: Sequence[str] = (),
     efforts: Sequence[str] = (),
 ) -> list[AgentRequest]:
-    """Pair repeated `--agent`/`--model` with optional versions and efforts.
-
-    `--effort` is given once for every agent, or once per `--agent`.
+    """Pairs repeated `--agent` and `--model` flags with optional versions and
+    effort levels (`--effort` applies once to all agents or once per `--agent`).
     """
     if not agents:
         raise RunError("at least one --agent is required")
@@ -150,8 +148,8 @@ def agent_config(
         **effort_kwargs,
     }
     agent_env = {**profile.env, **credential.env}
-    # `import_path`, never `name`: Harbor resolves a valid `name` first and
-    # would launch its own adapter instead of the plugin class.
+    # Set `import_path` instead of `name`: Harbor resolves a valid `name` first
+    # and skips the plugin class.
     config: dict[str, Any] = {
         "import_path": agents.import_path(profile),
         "model_name": request.model,
@@ -184,10 +182,10 @@ def _marker_line(marker: str) -> re.Pattern[str]:
 def fill_allowed_hosts(
     task_toml: str, agent_hosts: Sequence[str], environment_hosts: Sequence[str]
 ) -> str:
-    """Fill the two allowlist placeholders written by `tdb build`.
+    """Fills the two allowlist placeholders written by `tdb build`.
 
-    `agent_hosts` go to `[agent]` (during `agent.run()`), `environment_hosts`
-    to the `[environment]` baseline (during agent setup).
+    Writes `agent_hosts` to `[agent]` (during `agent.run()`) and
+    `environment_hosts` to `[environment]` (during agent setup).
     """
     new = task_toml
     for marker, hosts in (
@@ -215,7 +213,7 @@ def fill_allowed_hosts(
 
 
 def task_dirs(tasks_dir: Path) -> list[Path]:
-    """Harbor task directories under `tasks_dir`."""
+    """Returns sorted Harbor task directories under `tasks_dir`."""
     return sorted(p for p in tasks_dir.iterdir() if (p / "task.toml").is_file())
 
 
@@ -226,7 +224,7 @@ def materialize_tasks(
     environment_hosts: Sequence[str],
     task_ids: Sequence[str] | None,
 ) -> list[Path]:
-    """Copy tasks beside the job dir and fill both allowlists."""
+    """Copies tasks into `dest` beside the job directory and fills both allowlists."""
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
@@ -234,7 +232,7 @@ def materialize_tasks(
     wanted = list(task_ids) if task_ids else sorted(available)
     unknown = sorted(set(wanted) - set(available))
     if unknown:
-        raise RunError(f"unknown task ids: {unknown}")
+        raise RunError(f"unknown task IDs: {unknown}")
     if not wanted:
         raise RunError(f"no Harbor tasks found in {tasks_dir}")
     out = []
@@ -253,11 +251,11 @@ def materialize_tasks(
 
 
 def install_harbor_plugin(tasks_copy: Path) -> HarborPlugin:
-    """Copy `trialdesignbench/harbor_agents.py` beside the task copies.
+    """Copies `trialdesignbench/harbor_agents.py` beside the task copies.
 
-    The copy is the module `job.yaml` imports (`agents.HARBOR_PLUGIN_MODULE`);
-    `harbor_env` puts its directory on `PYTHONPATH`, so the `harbor` process
-    finds it whether or not Harbor shares a Python environment with tdb.
+    `harbor_env` puts the plugin directory first on `PYTHONPATH` so Harbor can
+    import `agents.HARBOR_PLUGIN_MODULE` regardless of which Python environment
+    runs `harbor`.
     """
     source = Path(__file__).with_name("harbor_agents.py")
     plugin_dir = tasks_copy / PLUGIN_DIR
@@ -272,8 +270,8 @@ def install_harbor_plugin(tasks_copy: Path) -> HarborPlugin:
 
 
 def harbor_env(plugin: HarborPlugin, env: Mapping[str, str]) -> dict[str, str]:
-    """Environment overrides for the `harbor` process: the plugin directory
-    first on `PYTHONPATH`."""
+    """Returns environment overrides placing the plugin directory first on
+    `PYTHONPATH`."""
     plugin_dir = str(Path(plugin.path).parent)
     existing = env.get("PYTHONPATH")
     return {
@@ -282,7 +280,7 @@ def harbor_env(plugin: HarborPlugin, env: Mapping[str, str]) -> dict[str, str]:
 
 
 def read_build_manifest(tasks_dir: Path) -> dict[str, Any]:
-    """Load `tdb-build.json` from a tasks directory."""
+    """Loads `tdb-build.json` from `tasks_dir`."""
     path = tasks_dir / BUILD_MANIFEST
     if not path.is_file():
         raise RunError(f"{path} not found; build tasks with `tdb build` first")
@@ -291,7 +289,7 @@ def read_build_manifest(tasks_dir: Path) -> dict[str, Any]:
 
 
 def check_image(image: str | None, requests: Sequence[AgentRequest]) -> list[str]:
-    """Problems with the local image (empty list when it matches the pins)."""
+    """Checks local Docker image labels against pinned agent and grader versions."""
     if image is None:
         return []
     labels = docker_image_labels(image)
@@ -318,7 +316,7 @@ def check_image(image: str | None, requests: Sequence[AgentRequest]) -> list[str
 
 
 def dump_job_yaml(config: Mapping[str, Any]) -> str:
-    """Serialize as JSON, which is valid YAML, so no YAML dependency is needed."""
+    """Serializes `config` as JSON (valid YAML), avoiding a YAML dependency."""
     header = (
         f"# Generated by trialdesignbench {package_version()} (`tdb run`).\n"
         "# JSON syntax is valid YAML; Harbor reads this with `harbor run -c`.\n"
@@ -392,7 +390,7 @@ def plan_run(
         warnings.append(
             "matrix agents need different hosts; every trial gets the union "
             f"(agent phase {agent_hosts}, setup {setup_hosts}). Run one job per "
-            "agent for per-agent allowlists."
+            "agent for separate allowlists."
         )
     image = build.get("image")
     if not dry_run:
@@ -404,7 +402,9 @@ def plan_run(
     jobs_dir = jobs_dir.resolve()
     job_dir = jobs_dir / name
     if (job_dir / "config.json").exists():
-        raise RunError(f"{job_dir} already holds a Harbor job; pick another --job-name")
+        raise RunError(
+            f"{job_dir} already contains a Harbor job; choose another --job-name"
+        )
     tasks_copy = jobs_dir / f"{name}.tasks"
     task_paths = materialize_tasks(
         tasks_dir, tasks_copy, agent_hosts, environment_hosts, task_ids
@@ -423,10 +423,8 @@ def plan_run(
             ),
         )
 
-    # Harbor adds the host of whatever inference endpoint it resolves for an
-    # agent to the agent phase, including one a `*_BASE_URL` variable on the
-    # host names, unless the run lists hosts itself. Repeating the list of
-    # the task copies keeps the allowlist exactly the host table's.
+    # Repeat the task allowlist in `extra_allowed_hosts` so Harbor does not
+    # automatically allow inference endpoints from host `*_BASE_URL` env vars.
     for agent_cfg in configs:
         agent_cfg["extra_allowed_hosts"] = list(agent_hosts)
     config: dict[str, Any] = {
@@ -492,12 +490,12 @@ def plan_run(
 
 
 def write_manifest(job_dir: Path, manifest: RunManifest) -> None:
-    """Write `tdb-run.json`."""
+    """Writes `tdb-run.json` to `job_dir`."""
     (job_dir / "tdb-run.json").write_text(manifest.model_dump_json(indent=2) + "\n")
 
 
 def execute(plan: RunPlan) -> int:
-    """Run `harbor run -c job.yaml` and record the exit code."""
+    """Runs `harbor run -c job.yaml` and records the exit code in `tdb-run.json`."""
     if shutil.which("harbor") is None:
         raise RunError(
             "`harbor` not found; install `trialdesignbench[harbor]` (Python 3.12+)"
@@ -513,12 +511,10 @@ def execute(plan: RunPlan) -> int:
 
 
 def canary_task_of(job_dir: Path) -> Path | None:
-    """The canary task a recorded job ran, or None when it ran none.
+    """Returns the canary task path used by `job_dir`, or None if unused.
 
-    `tdb run --canary` writes the task into the job's task copies, beside the
-    job directory, and Harbor records that path in the job's `config.json`.
-    The copies are looked up beside the job directory too, so a job moved
-    together with them is still found.
+    Checks both the recorded path in `config.json` and the sibling
+    `<job_name>.tasks` directory so moved jobs still locate their canary task.
     """
     try:
         config = json.loads((job_dir / "config.json").read_text(encoding="utf-8"))
@@ -537,9 +533,9 @@ def canary_task_of(job_dir: Path) -> Path | None:
     found = next((p for p in (recorded[0], beside) if p.is_dir()), None)
     if found is None:
         raise RunError(
-            f"{job_dir} has a network canary trial, and the canary task it ran "
-            f"is at neither {recorded[0]} nor {beside}. Keep the job's task "
-            f"copies (`{job_dir.name}.tasks`) beside the job directory."
+            f"{job_dir} has a network canary trial, but its canary task was "
+            f"found at neither {recorded[0]} nor {beside}. Keep "
+            f"`{job_dir.name}.tasks` beside the job directory."
         )
     return found
 
@@ -552,11 +548,11 @@ def regrade_command(
     jobs_dir: Path | None = None,
     n_concurrent: int | None = None,
 ) -> list[str]:
-    """`harbor job regrade` command for a recorded job.
+    """Builds the `harbor job regrade` command for `job_dir`.
 
-    Harbor wants a task for every trial of the job. Built tasks have no
-    canary task, so a job that was run with `--canary` is regraded with
-    `tasks_dir` plus the canary task it ran.
+    Harbor requires a task directory for every trial in the job. For jobs run
+    with `--canary`, appends the job's canary task because built task sets omit
+    it.
     """
     job_dir = job_dir.resolve()
     task_paths = [tasks_dir.resolve()]

@@ -151,7 +151,7 @@ def test_penalties_in_task_score_and_dimensions() -> None:
         "Inputs used": 1.0,
         "Method": pytest.approx((2 + 3 - 2) / (2 + 3)),
     }
-    # A dimension holding only `Deduct` criteria has nothing to score.
+    # A dimension containing only `Deduct` criteria has no credit denominator.
     q3 = qgrade([cr("pass", dimension="Method"), deduct("fail", dimension="Other")])
     assert dimension_means([q3]) == {"Method": 1.0}
 

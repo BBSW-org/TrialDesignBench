@@ -1,10 +1,10 @@
-"""Aggregate graded trials into a benchmark report and leaderboard.
+"""Aggregates graded trials into benchmark reports and leaderboards.
 
-Accepts Harbor job directories (trial dirs with `result.json` and
-`verifier/grade.json`) and plain directories of standalone
-`<task_id>/grade.json` files, so external submissions are comparable.
+Accepts Harbor job directories (trial directories containing `result.json` and
+`verifier/grade.json`) and standalone directories of `<task_id>/grade.json`
+files so external submissions can appear on the same leaderboard.
 
-Unattempted or errored tasks count as 0 and are listed explicitly.
+Unattempted and errored tasks score 0 and are listed explicitly.
 """
 
 from __future__ import annotations
@@ -60,11 +60,10 @@ def _read_json(path: Path) -> Any:
 
 
 def _load_grade(path: Path) -> tuple[TaskGrade | None, str | None]:
-    """A `grade.json`, or why it cannot be used.
+    """Loads `grade.json` and checks its scoring version.
 
-    A grade of another scoring version is a `ReportError`: its score follows
-    other rules, so it can be neither reported beside the others nor counted
-    as a failed trial.
+    Raises `ReportError` if the grade uses a different scoring version so
+    scores computed under different rules are not combined.
     """
     if not path.is_file():
         return None, None
@@ -145,7 +144,7 @@ def _summary_from_grade(
 
 
 def load_job(job_dir: Path) -> tuple[list[_Trial], set[str], list[str]]:
-    """Trials, expected task ids, and canary failures for one Harbor job."""
+    """Loads trials, expected task IDs, and canary failures from a Harbor job."""
     trials: list[_Trial] = []
     canary_failures: list[str] = []
     config = _read_json(job_dir / "config.json") or {}
@@ -160,7 +159,7 @@ def load_job(job_dir: Path) -> tuple[list[_Trial], set[str], list[str]]:
         if not isinstance(result, dict):
             continue
         task_id = _task_id(str(result.get("task_name", trial_dir.name)))
-        # Harbor records the name of its adapter; reports use the agent's.
+        # Map Harbor's adapter name back to TrialDesignBench's agent name.
         agent = agents.name_from_harbor(
             (result.get("agent_info") or {}).get("name") or "unknown"
         )
@@ -169,8 +168,7 @@ def load_job(job_dir: Path) -> tuple[list[_Trial], set[str], list[str]]:
             ((result.get("agent_info") or {}).get("model_info") or {}).get("name")
             or "unknown"
         )
-        # The effort level `tdb run` set is in the recorded kwargs; None means
-        # the harness default.
+        # Read `--effort` from recorded kwargs; None indicates the harness default.
         effort = agents.effort_from_kwargs(agent, agent_cfg.get("kwargs") or {})
         exc = result.get("exception_info")
         exception = (
@@ -202,7 +200,7 @@ def load_job(job_dir: Path) -> tuple[list[_Trial], set[str], list[str]]:
 
 
 def load_standalone(root: Path) -> tuple[list[_Trial], set[str]]:
-    """Trials from a directory of `<task_id>/grade.json` files."""
+    """Loads trials from a standalone directory of `<task_id>/grade.json` files."""
     trials = []
     expected = set()
     for task_dir in sorted(p for p in root.iterdir() if p.is_dir()):
@@ -222,7 +220,7 @@ def load_standalone(root: Path) -> tuple[list[_Trial], set[str]]:
 
 
 def is_job_dir(path: Path) -> bool:
-    """Whether `path` looks like a Harbor job directory."""
+    """Checks whether `path` has Harbor job directory structure."""
     return (path / "config.json").is_file() or any(
         (p / "result.json").is_file() for p in path.iterdir() if p.is_dir()
     )
@@ -237,14 +235,14 @@ def _mean_dicts(dicts: Iterable[dict[str, float]]) -> dict[str, float]:
 
 
 def effort_label(effort: str | None) -> str:
-    """Display label for an effort level (`default` for the harness default)."""
+    """Returns the display label for `effort` (`default` if None)."""
     return effort if effort is not None else agents.DEFAULT_EFFORT
 
 
 def aggregate(
     trials: Sequence[_Trial], task_ids: Sequence[str], threshold: float
 ) -> list[AgentAggregate]:
-    """Per agent x model x effort aggregates; unattempted tasks count as 0."""
+    """Aggregates trials by agent, model, and effort; unattempted tasks score 0."""
     groups: dict[tuple[str, str, str | None], list[_Trial]] = {}
     for t in trials:
         key = (t.summary.agent, t.summary.model, t.summary.effort)
@@ -315,7 +313,7 @@ def build_report(
     task_ids: Sequence[str] | None = None,
     allow_canary_failure: bool = False,
 ) -> ReportSummary:
-    """Build a ReportSummary; refuses when a network canary failed."""
+    """Builds a `ReportSummary` and raises `ReportError` if any canary failed."""
     trials: list[_Trial] = []
     expected: set[str] = set()
     canary_failures: list[str] = []
@@ -331,7 +329,7 @@ def build_report(
         expected |= e
     if canary_failures and not allow_canary_failure:
         raise ReportError(
-            "network canary failed; refusing to report results:\n  "
+            "network canary failed; cannot generate report:\n  "
             + "\n  ".join(canary_failures)
         )
     ids = (
@@ -353,7 +351,7 @@ def build_report(
 
 
 def leaderboard(report: ReportSummary) -> list[dict[str, Any]]:
-    """Ranked rows by mean score, then pass rate."""
+    """Returns leaderboard rows ranked by mean score, then pass rate."""
     rows = [
         {
             "rank": 0,
@@ -375,7 +373,7 @@ def leaderboard(report: ReportSummary) -> list[dict[str, Any]]:
 
 
 def render_markdown(report: ReportSummary) -> str:
-    """Markdown report with leaderboard, per-task tables, and flagged trials."""
+    """Renders a Markdown report with leaderboard, task tables, and flagged trials."""
     lines = [
         "# TrialDesignBench report",
         "",

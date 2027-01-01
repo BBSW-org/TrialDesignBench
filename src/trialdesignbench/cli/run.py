@@ -26,7 +26,7 @@ _EFFORT_LEVELS = ", ".join((*EFFORT_LEVELS, DEFAULT_EFFORT))
 
 def run(
     tasks: Annotated[
-        Path, typer.Option("--tasks", help="Harbor tasks dir from `tdb build`.")
+        Path, typer.Option("--tasks", help="Harbor tasks directory from `tdb build`.")
     ],
     agent: Annotated[
         list[str],
@@ -37,7 +37,9 @@ def run(
     model: Annotated[
         list[str],
         typer.Option(
-            "--model", help="provider/model, e.g. anthropic/<id> (one per --agent)."
+            "--model",
+            help="Model as <provider>/<model>, such as anthropic/<id> "
+            "(one per --agent).",
         ),
     ],
     effort: Annotated[
@@ -53,7 +55,9 @@ def run(
         list[str] | None,
         typer.Option("--agent-version", help="Must match the pinned agent version."),
     ] = None,
-    n_attempts: Annotated[int, typer.Option("--n-attempts", min=1)] = 1,
+    n_attempts: Annotated[
+        int, typer.Option("--n-attempts", min=1, help="Attempts per task.")
+    ] = 1,
     n_concurrent: Annotated[
         int | None,
         typer.Option(
@@ -70,18 +74,26 @@ def run(
     skill: Annotated[
         list[str] | None,
         typer.Option(
-            "--skill", help="Extra skill: local path or git ref (repeatable)."
+            "--skill", help="Extra skill as a local path or git ref (repeatable)."
         ),
     ] = None,
-    task_ids: Annotated[list[str] | None, typer.Option("--task-ids")] = None,
-    job_name: Annotated[str | None, typer.Option("--job-name")] = None,
-    jobs_dir: Annotated[Path, typer.Option("--jobs-dir")] = Path("jobs"),
+    task_ids: Annotated[
+        list[str] | None, typer.Option("--task-ids", help="Subset of task IDs to run.")
+    ] = None,
+    job_name: Annotated[
+        str | None, typer.Option("--job-name", help="Job directory name.")
+    ] = None,
+    jobs_dir: Annotated[
+        Path, typer.Option("--jobs-dir", help="Parent directory for job outputs.")
+    ] = Path("jobs"),
     canary: Annotated[
         bool, typer.Option("--canary", help="Run the network canary as the first task.")
     ] = False,
     yes: Annotated[
         bool,
-        typer.Option("--yes", help="Pass --yes to harbor (skip env var approval)."),
+        typer.Option(
+            "--yes", help="Pass --yes to harbor to skip environment variable approval."
+        ),
     ] = False,
     dry_run: Annotated[
         bool,
@@ -129,16 +141,25 @@ def run(
 
 
 def regrade(
-    job_dir: Annotated[Path, typer.Argument(help="Harbor job directory to re-score.")],
+    job_dir: Annotated[Path, typer.Argument(help="Harbor job directory to rescore.")],
     tasks: Annotated[
-        Path, typer.Option("--tasks", help="Tasks providing the new verifier.")
+        Path, typer.Option("--tasks", help="Built tasks directory for the verifier.")
     ],
-    job_name: Annotated[str | None, typer.Option("--job-name")] = None,
-    jobs_dir: Annotated[Path | None, typer.Option("--jobs-dir")] = None,
-    n_concurrent: Annotated[int | None, typer.Option("--n-concurrent", min=1)] = None,
-    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+    job_name: Annotated[
+        str | None, typer.Option("--job-name", help="Output job directory name.")
+    ] = None,
+    jobs_dir: Annotated[
+        Path | None, typer.Option("--jobs-dir", help="Parent directory for job output.")
+    ] = None,
+    n_concurrent: Annotated[
+        int | None,
+        typer.Option("--n-concurrent", min=1, help="Concurrent verifier trials."),
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print the Harbor command and exit.")
+    ] = False,
 ) -> None:
-    """Re-score recorded trials with a new grader or rubrics (no agent re-run)."""
+    """Rescore recorded trials with updated rubrics or grader."""
     try:
         command = regrade_command(
             job_dir,

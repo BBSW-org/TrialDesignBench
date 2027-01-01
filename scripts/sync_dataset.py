@@ -37,13 +37,13 @@ Data directory layout:
 
     <data_dir>/
       data/
-        tdr.parquet           latest sheet content (snappy-compressed)
+        tdr.parquet           Latest sheet content (Snappy compressed)
       documents/
         <slug>/
           protocol.pdf
           sap.pdf
-          protocol.error.txt  only after a failed download
-          sap.error.txt       only after a failed download
+          protocol.error.txt  Written only after a failed download
+          sap.error.txt       Written only after a failed download
 
 Setup:
 
@@ -100,13 +100,13 @@ SHEET_CSV_URL = (
     f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export"
     f"?format=csv&gid={SHEET_GID}"
 )
-# Fallback for uploaded .xlsx files (htmlview URLs) — downloads raw bytes
-# and converts to CSV via openpyxl.
+# Fallback for uploaded .xlsx files (htmlview URLs): download raw bytes and
+# convert to CSV with openpyxl.
 SHEET_XLSX_URL = f"https://docs.google.com/uc?export=download&id={SHEET_ID}"
 SHEET_TAB_INDEX = 0  # 0 = first sheet; change if data is on another tab
 
-# Data layout — overridden by --data-dir. Defaults to the script directory so a
-# self-contained `source/` checkout still works without flags.
+# Data layout overridden by --data-dir. Defaults to the script directory so a
+# standalone `source/` checkout works without flags.
 ROOT = Path(__file__).parent
 PARQUET_PATH = ROOT / "data" / "tdr.parquet"
 DOCS_DIR = ROOT / "documents"
@@ -114,7 +114,7 @@ HF_REPO = "trialdesignbench/source"
 
 
 def _set_data_dir(data_dir: Path) -> None:
-    """Repoint the module-level paths at a different data directory."""
+    """Updates module paths to point at `data_dir`."""
     global ROOT, PARQUET_PATH, DOCS_DIR
     ROOT = data_dir.resolve()
     PARQUET_PATH = ROOT / "data" / "tdr.parquet"
@@ -130,21 +130,21 @@ RETRIES = 2
 
 
 def fetch_sheet_csv() -> str:
-    """Try native-sheet CSV export first; fall back to xlsx download + convert."""
+    """Fetches the sheet as CSV, falling back to `.xlsx` conversion on HTTP 400."""
     try:
         req = urllib.request.Request(SHEET_CSV_URL, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             final_url = resp.geturl()
             if "accounts.google.com" in final_url or "ServiceLogin" in final_url:
                 raise RuntimeError(
-                    "Google Sheet is not publicly shared — "
-                    "enable 'Anyone with link: Viewer'."
+                    "Google Sheet is not publicly shared; "
+                    "enable 'Anyone with the link: Viewer'."
                 )
             return resp.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         if e.code != 400:
             raise
-        print("CSV export returned 400 — falling back to .xlsx download.")
+        print("CSV export returned 400; falling back to .xlsx download.")
         return _fetch_xlsx_as_csv()
 
 
@@ -165,7 +165,7 @@ def _fetch_xlsx_as_csv() -> str:
         final_url = resp.geturl()
         if "accounts.google.com" in final_url or "ServiceLogin" in final_url:
             raise RuntimeError(
-                "File is not publicly shared — enable 'Anyone with link: Viewer'."
+                "File is not publicly shared; enable 'Anyone with the link: Viewer'."
             )
         data = resp.read()
 
@@ -175,8 +175,8 @@ def _fetch_xlsx_as_csv() -> str:
     def _fmt(v: object) -> str:
         if v is None:
             return ""
-        # openpyxl returns whole-number cells as floats (1.0, 2.0, ...);
-        # collapse back to int so "#" / "Year" / "PMID" stay digit-like.
+        # openpyxl returns integer cells as floats (1.0, 2.0, ...); convert
+        # whole numbers back to int so "#", "Year", and "PMID" format cleanly.
         if isinstance(v, float) and v.is_integer():
             return str(int(v))
         return str(v)
@@ -196,8 +196,7 @@ def read_existing_ids() -> set[str]:
     df = pd.read_parquet(PARQUET_PATH, columns=["#"])
     out: set[str] = set()
     for v in df["#"].dropna():
-        # Normalize whole-number floats ("1.0") back to "1" so the diff
-        # matches sheet rows regardless of how the column was stored.
+        # Normalize whole floats ("1.0") to "1" so diffs match sheet rows.
         if isinstance(v, float) and v.is_integer():
             out.add(str(int(v)))
         else:
@@ -244,9 +243,10 @@ def download_pdf(url: str, dest: Path) -> tuple[bool, str]:
 
 
 def paper_link_slug(link: str) -> str:
-    """Last two path segments of a Paper Link joined with '_'.
+    """Returns the last two path segments of `link` joined with `_`.
 
-    Example: https://doi.org/10.1056/nejmoa2511478 -> 10.1056_nejmoa2511478
+    For example, `https://doi.org/10.1056/nejmoa2511478` becomes
+    `10.1056_nejmoa2511478`.
     """
     path = urlparse((link or "").strip()).path.strip("/")
     parts = [p for p in path.split("/") if p]
@@ -254,8 +254,7 @@ def paper_link_slug(link: str) -> str:
 
 
 def _row_missing_pdfs(row: dict[str, str]) -> bool:
-    """A row needs work iff it has a usable slug + at least one link whose
-    target PDF is not already on disk."""
+    """Checks whether `row` has a valid slug and at least one missing PDF."""
     slug = paper_link_slug(row.get("Paper Link") or "")
     if not slug:
         return False
@@ -311,8 +310,8 @@ def download_for_row(row: dict[str, str]) -> list[Path]:
 
 
 def _hf_cli() -> str:
-    # Resolve the `hf` CLI even when PATH doesn't include the active venv/conda env
-    # (e.g. when this script is launched from a non-interactive shell).
+    # Resolve `hf` even when PATH omits the active virtual environment
+    # (for example, in a noninteractive shell).
     import shutil
 
     found = shutil.which("hf")
@@ -333,8 +332,7 @@ def hf_upload(paths: list[Path]) -> None:
     rels = [str(p.relative_to(ROOT)) for p in paths]
     print(f"Uploading {len(rels)} files to {HF_REPO} ...")
     hf = _hf_cli()
-    # Use hf upload for small incremental batches; switch to upload-large-folder
-    # if the new-row set is large.
+    # Use `hf upload` for small batches and `upload-large-folder` above 200 files.
     if len(rels) > 200:
         cmd = [
             hf,

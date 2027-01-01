@@ -1,8 +1,7 @@
-"""TrialDesignBench: a thin evaluation framework for AI agents in clinical
-trial design.
+"""TrialDesignBench: evaluation framework for AI agents in clinical trial design.
 
-Harbor runs agents; this package owns the task schema, task materialization,
-grading, scoring, aggregation, and provenance.
+Harbor executes agents in Docker; this package defines the task schema, task
+materialization, grader, scoring rules, aggregation, and provenance.
 """
 
 from trialdesignbench.provenance import package_version
