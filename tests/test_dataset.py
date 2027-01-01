@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import FIXTURE_INTAKE, FIXTURE_TASK_ID
+from tests.conftest import DEDUCT_INTAKE, FIXTURE_INTAKE, FIXTURE_TASK_ID
 from trialdesignbench.dataset import (
     DatasetError,
     attach_document,
@@ -128,6 +128,51 @@ def test_invalid_intake_is_rejected(tmp_path: Path) -> None:
     path.write_text(json.dumps(bad))
     with pytest.raises(DatasetError, match="question_type"):
         import_intake([path], tmp_path / "out")
+
+
+def _criterion(intake: dict[str, object]) -> dict[str, str]:
+    prompts = intake["comparison"]["prompts"]  # type: ignore[index]
+    criterion: dict[str, str] = prompts[0]["rubrics"][0]["criteria"][0]
+    return criterion
+
+
+@pytest.mark.parametrize("scoring", ["Bonus", "deduct", "", None])
+def test_unknown_scoring_kind_is_rejected_at_import(
+    tmp_path: Path, scoring: str | None
+) -> None:
+    # A criterion the scorer has no rule for never reaches a benchmark run.
+    bad = json.loads(FIXTURE_INTAKE.read_text())
+    if scoring is None:
+        del _criterion(bad)["scoring"]
+    else:
+        _criterion(bad)["scoring"] = scoring
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps(bad))
+    with pytest.raises(DatasetError, match=r"prompts\[0\]: unsupported scoring"):
+        import_intake([path], tmp_path / "out")
+
+
+def test_deduct_criteria_are_imported_as_penalties(tmp_path: Path) -> None:
+    import_intake([DEDUCT_INTAKE], tmp_path / "kd")
+    _, ((_, rubrics),) = load_dataset(tmp_path / "kd")
+    kinds = [
+        [c.scoring for _, c in q.criteria()].count("Deduct") for q in rubrics.questions
+    ]
+    assert kinds[:2] == [1, 1] and sum(kinds) == 2
+
+
+def test_check_rejects_unknown_scoring_kind_and_deduct_only_question(
+    dataset_dir: Path,
+) -> None:
+    path = dataset_dir / FIXTURE_TASK_ID / "rubrics.json"
+    original = path.read_text()
+    rubrics = json.loads(original)
+    for criterion in rubrics["questions"][0]["rubrics"][0]["criteria"]:
+        criterion["scoring"] = "Deduct"
+    path.write_text(json.dumps(rubrics))
+    assert any("P-001 has no `Add` criteria" in p for p in check_dataset(dataset_dir))
+    path.write_text(original.replace('"scoring": "Add"', '"scoring": "Bonus"', 1))
+    assert any("invalid RubricSet" in p for p in check_dataset(dataset_dir))
 
 
 def test_all_curated_files_import(tmp_path: Path) -> None:

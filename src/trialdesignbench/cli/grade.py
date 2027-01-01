@@ -97,6 +97,7 @@ def grade(
         data={
             "score": g.score,
             "rubric_score": g.rubric_score,
+            "rubric_penalty": g.rubric_penalty,
             "deterministic_pass_fraction": g.deterministic_pass_fraction,
             "zero_reasons": list(g.zero_reasons),
         }

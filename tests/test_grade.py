@@ -8,23 +8,28 @@ from typing import Any
 import pytest
 
 from tests.conftest import (
+    DEDUCT_ID,
+    DEDUCT_INTAKE,
     failing_rscript,
     filled_output,
     missing_rscript,
     ok_rscript,
     requires_rscript,
     trajectory,
+    with_deduct,
 )
+from trialdesignbench.dataset import RUBRICS_FILE, import_intake, load_rubrics
 from trialdesignbench.grade import (
     default_run_rscript,
     grade_directory,
     grade_submission,
+    reward_details,
     scan_trajectory,
     trajectory_steps,
     write_outputs,
 )
 from trialdesignbench.judge import FakeJudge, JudgeArtifacts, JudgeOutput
-from trialdesignbench.schema import Criterion, Question, Rubric, RubricSet, TaskGrade
+from trialdesignbench.schema import Question, RubricSet, TaskGrade
 
 
 def check(grade: TaskGrade, name: str) -> Any:
@@ -430,34 +435,104 @@ def test_judge_sees_only_its_question(
     assert all(ids == {qid} for qid, ids in seen)
 
 
-def test_unsupported_scoring_excluded_with_warning(
+def test_committed_error_is_penalized(
     make_submission: Callable[..., Path], rubrics: RubricSet
 ) -> None:
-    q0 = rubrics.questions[0]
-    deduct = Criterion(
-        criterion_id="P-001/answer/99",
-        criterion="Says PFS is primary",
-        importance="High",
-        scoring="Deduct",
+    patched = with_deduct(rubrics)
+    sub = make_submission()
+    clean = grade(sub, patched, judge=FakeJudge(default="pass"))
+    assert clean.score == 1.0 and clean.rubric_penalty == 0.0
+    assert clean.questions[0].penalty_weight == 0.0
+
+    g = grade(sub, patched, judge=FakeJudge({DEDUCT_ID: "fail"}, default="pass"))
+    q = g.questions[0]
+    # Every requirement met (8 of 8), one High error committed: (8 - 3) / 8.
+    assert (q.earned_weight, q.penalty_weight, q.possible_weight) == (8.0, 3.0, 8.0)
+    assert q.score == pytest.approx(5 / 8)
+    assert q.criteria[-1].criterion_id == DEDUCT_ID
+    assert q.criteria[-1].verdict == "fail" and q.criteria[-1].scoring == "Deduct"
+    n = len(g.questions)
+    assert g.status == "ok" and g.warnings == ()
+    assert g.score == g.rubric_score == pytest.approx((n - 3 / 8) / n)
+    assert g.rubric_penalty == pytest.approx((3 / 8) / n)
+    assert g.by_dimension["extraction"] < 1.0
+
+
+def test_unclear_error_is_not_penalized(
+    make_submission: Callable[..., Path], rubrics: RubricSet
+) -> None:
+    judge = FakeJudge({DEDUCT_ID: "unclear"}, default="pass")
+    g = grade(make_submission(), with_deduct(rubrics), judge=judge)
+    assert g.score == 1.0 and g.questions[0].counts["unclear"] == 1
+
+
+def test_unjudged_penalty_criterion_is_an_error(
+    make_submission: Callable[..., Path], rubrics: RubricSet
+) -> None:
+    # A penalty the judge could not decide must not pass as "no penalty".
+    judge = FakeJudge({DEDUCT_ID: "error"}, default="pass")
+    g = grade(make_submission(), with_deduct(rubrics), judge=judge)
+    assert g.status == "error" and g.score == 0.0
+    assert g.questions[0].status == "error"
+    assert any("could not be judged" in r for r in g.zero_reasons)
+
+
+def test_missing_answer_is_not_charged_twice(
+    make_submission: Callable[..., Path], rubrics: RubricSet
+) -> None:
+    patched = with_deduct(rubrics)
+    output = filled_output(patched)
+    output["output"] = output["output"][1:]  # no entry for P-001
+    judge = FakeJudge(default="fail")  # would penalize if it were asked
+    g = grade(make_submission(output=output), patched, judge=judge)
+    q = g.questions[0]
+    assert "P-001" not in judge.calls
+    assert q.score == 0.0 and (q.earned_weight, q.penalty_weight) == (0.0, 0.0)
+    assert [r.verdict for r in q.criteria] == ["fail", "fail", "fail", "pass"]
+    assert all("no answer" in r.rationale for r in q.criteria)
+
+
+def test_question_with_only_deduct_criteria_is_unscorable(
+    make_submission: Callable[..., Path], rubrics: RubricSet
+) -> None:
+    patched = with_deduct(rubrics)
+    first = patched.questions[0]
+    only_deduct = first.rubrics[0].model_copy(
+        update={"criteria": first.rubrics[0].criteria[-1:]}
     )
-    rub = Rubric(
-        artifact="output.json", dimension="", criteria=(*q0.rubrics[0].criteria, deduct)
-    )
-    patched = rubrics.model_copy(
+    patched = patched.model_copy(
         update={
             "questions": (
-                q0.model_copy(update={"rubrics": (rub,)}),
-                *rubrics.questions[1:],
+                first.model_copy(update={"rubrics": (only_deduct,)}),
+                *patched.questions[1:],
             )
         }
     )
     judge = FakeJudge(default="pass")
     g = grade(make_submission(), patched, judge=judge)
-    assert g.questions[0].score == 1.0
-    assert [r.criterion_id for r in g.questions[0].excluded_criteria] == [
-        "P-001/answer/99"
-    ]
-    assert any("Deduct" in w for w in g.warnings)
+    assert g.questions[0].status == "unscorable" and g.questions[0].score is None
+    assert "P-001" not in judge.calls
+    assert any("no `Add` criteria" in w for w in g.warnings)
+
+
+def test_curated_deduct_criteria_are_scored(
+    tmp_path: Path, make_submission: Callable[..., Path]
+) -> None:
+    """KD-3-01 P-002: seven `Add` criteria of weight 17 and one High `Deduct`."""
+    import_intake([DEDUCT_INTAKE], tmp_path / "kd")
+    rubrics = load_rubrics(next((tmp_path / "kd").glob(f"*/{RUBRICS_FILE}")))
+    p2 = next(q for q in rubrics.questions if q.question.id == "P-002")
+    (penalty,) = [c for _, c in p2.criteria() if c.scoring == "Deduct"]
+    sub = make_submission(output=filled_output(rubrics))
+    for verdict, earned in (("pass", 17), ("fail", 14)):
+        judge = FakeJudge({penalty.criterion_id: verdict}, default="pass")  # type: ignore[dict-item]
+        q = next(
+            q
+            for q in grade(sub, rubrics, judge=judge).questions
+            if q.question_id == "P-002"
+        )
+        assert q.possible_weight == 17.0
+        assert q.score == pytest.approx(earned / 17)
 
 
 def test_output_files(
@@ -493,7 +568,33 @@ def test_output_files(
     p1 = details["P-001"]
     assert p1["criteria"][0]["description"].startswith("Correctly identifies OS")
     assert {"name", "value", "weight"} <= set(p1["criteria"][0])
+    assert "rubric_penalty" in json.loads((out / "grade.json").read_text())
     assert (out / "rscript-stdout.txt").read_text() == "result: 400\n"
+
+
+@pytest.mark.parametrize(("verdict", "value"), [("pass", 0.0), ("fail", 1.0)])
+def test_reward_details_show_a_penalty_as_negative_weight(
+    make_submission: Callable[..., Path],
+    rubrics: RubricSet,
+    verdict: str,
+    value: float,
+) -> None:
+    sub = make_submission()
+    judge = FakeJudge({DEDUCT_ID: verdict}, default="pass")  # type: ignore[dict-item]
+    run = grade_submission(
+        sub,
+        with_deduct(rubrics),
+        judge,
+        run_rscript=ok_rscript,
+        trajectory_path=sub / "trajectory.json",
+    )
+    p1 = reward_details(run)["P-001"]
+    penalty = p1["criteria"][-1]
+    assert penalty["description"] == "Penalty: Names PFS as a primary endpoint"
+    assert (penalty["raw"], penalty["value"], penalty["weight"]) == (verdict, value, -3)
+    # The products add up to the question's credit minus its penalties.
+    net = sum(c["value"] * c["weight"] for c in p1["criteria"])
+    assert p1["score"] == pytest.approx(net / 8)
 
 
 def test_write_outputs_records_error_rscript(

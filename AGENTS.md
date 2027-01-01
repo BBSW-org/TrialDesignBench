@@ -137,6 +137,13 @@ src/trialdesignbench/
   with the host table.
 - Changing scoring rules requires bumping `SCORING_VERSION`. Changing the judge
   prompt changes `judge_prompt_sha256()`, which is recorded in every grade.
+- A criterion is a requirement (`scoring: Add`) or a penalty
+  (`scoring: Deduct`); `scoring.CREDIT` and `scoring.PENALTY` name the two
+  values. A verdict is stored from the answer's side for both kinds (`pass`
+  is good for the answer, `fail` is bad), so the judge prompt is the only
+  place where a penalty reads differently and nothing after the judge
+  inverts a verdict. Every criterion is judged and scored: an unknown kind
+  fails the import instead of being left out of a score.
 - Judges follow one naming rule, documented in the `judge.py` docstring and
   `docs/articles/judge.md`: everything is named after the provider in
   `providers.PROVIDERS`. Judge models are `<provider>/<model>`, the backend

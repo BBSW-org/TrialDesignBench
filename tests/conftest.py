@@ -19,11 +19,14 @@ from trialdesignbench.dataset import (  # noqa: E402
     load_rubrics,
 )
 from trialdesignbench.grade import RscriptResult
-from trialdesignbench.schema import RubricSet
+from trialdesignbench.schema import Criterion, Rubric, RubricSet
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURE_INTAKE = REPO / "data" / "json" / "10.1200_jco-24-01818.json"
 FIXTURE_TASK_ID = "10-1200-jco-24-01818"
+DEDUCT_INTAKE = REPO / "data" / "json" / "10.1056_nejmoa2511478.json"
+"""Curated submission whose P-001 and P-002 each hold one `Deduct` criterion."""
+DEDUCT_ID = "P-001/answer/99"
 
 requires_rscript = pytest.mark.skipif(
     shutil.which("Rscript") is None, reason="needs an R installation (Rscript on PATH)"
@@ -63,6 +66,33 @@ def rubrics_path(dataset_dir: Path) -> Path:
 @pytest.fixture
 def rubrics(rubrics_path: Path) -> RubricSet:
     return load_rubrics(rubrics_path)
+
+
+def with_deduct(rubrics: RubricSet, importance: str = "High") -> RubricSet:
+    """`rubrics` with the `Deduct` criterion `DEDUCT_ID` added to P-001.
+
+    P-001 of the fixture has `Add` criteria of weight 3 + 3 + 2 = 8.
+    """
+    first = rubrics.questions[0]
+    deduct = Criterion(
+        criterion_id=DEDUCT_ID,
+        criterion="Names PFS as a primary endpoint",
+        importance=importance,  # type: ignore[arg-type]
+        scoring="Deduct",
+    )
+    rubric = Rubric(
+        artifact="output.json",
+        dimension="",
+        criteria=(*first.rubrics[0].criteria, deduct),
+    )
+    return rubrics.model_copy(
+        update={
+            "questions": (
+                first.model_copy(update={"rubrics": (rubric,)}),
+                *rubrics.questions[1:],
+            )
+        }
+    )
 
 
 def filled_output(rubrics: RubricSet) -> dict[str, Any]:

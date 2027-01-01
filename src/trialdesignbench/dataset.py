@@ -42,6 +42,7 @@ from trialdesignbench.schema import (
     SubmissionSource,
     TaskRecord,
 )
+from trialdesignbench.scoring import CREDIT, PENALTY
 
 DATASET_FILE = "dataset.json"
 TASK_FILE = "task.json"
@@ -52,6 +53,7 @@ DEFAULT_DATASET_VERSION = "1.0.0"
 
 _QUESTION_TYPES = ("extraction_only", "derivation_required")
 _IMPORTANCE = ("High", "Medium", "Low")
+_SCORING = (CREDIT, PENALTY)
 # Mathpix exports link figures as `./images/<file>`, in Markdown or LaTeX form.
 _FIGURE_LINK = re.compile(
     r"(?:\]\(|\\includegraphics(?:\[[^\]]*\])?\{)\s*(?:\./)?images/"
@@ -186,6 +188,12 @@ def convert_prompts(
                     raise DatasetError(
                         f"{where}: unsupported importance {importance!r}"
                     )
+                scoring = c.get("scoring")
+                if scoring not in _SCORING:
+                    raise DatasetError(
+                        f"{where}: unsupported scoring {scoring!r}; a criterion "
+                        f"is `{CREDIT}` (a requirement) or `{PENALTY}` (an error)"
+                    )
                 text = str(c.get("criterion") or "").strip()
                 if not text:
                     raise DatasetError(f"{where}: empty criterion text")
@@ -195,7 +203,7 @@ def convert_prompts(
                         criterion_id=f"{qid}/{slug}/{counters[slug]}",
                         criterion=text,
                         importance=importance,
-                        scoring=str(c.get("scoring") or ""),
+                        scoring=scoring,
                     )
                 )
             rubrics.append(
@@ -437,8 +445,8 @@ def check_dataset(dataset_dir: Path) -> list[str]:
         if visible != hidden:
             problems.append(f"{prefix} question ids differ between task and rubrics")
         for q in rubrics.questions:
-            if not any(c.scoring == "Add" for _, c in q.criteria()):
-                problems.append(f"{prefix} {q.question.id} has no `Add` criteria")
+            if not any(c.scoring == CREDIT for _, c in q.criteria()):
+                problems.append(f"{prefix} {q.question.id} has no `{CREDIT}` criteria")
     return problems
 
 

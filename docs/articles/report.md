@@ -13,11 +13,19 @@ uv run tdb report \
 ## Inputs
 
 - **Harbor job directories.** Each trial's `result.json` and
-  `verifier/grade.json` are read (falling back to `verifier/reward.json`).
-  The job's `config.json` defines the expected tasks.
+  `verifier/grade.json` are read. A trial without a readable `grade.json`
+  is an errored trial and scores 0: `reward.json` alone does not say which
+  rules produced its number. The job's `config.json` defines the expected
+  tasks.
 - **Standalone directories** of `<task_id>/grade.json` produced by `tdb grade`
   with no Harbor involved. The directory name is used as the model label, so
   external submissions sit on the same leaderboard.
+
+Every grade must carry the scoring version of the installed package. A
+grade scored under another version stops the report with an error, because
+scores that follow different rules are not comparable. Regrade the job with
+[`tdb regrade`](run.md#regrade) and tasks built by the installed version, or
+report it with the package version that graded it.
 
 ## Aggregation
 
@@ -37,6 +45,8 @@ trials of OpenCode 1.x from earlier jobs.
   are listed.
 - Breakdowns by question type, design element, and rubric dimension are the
   mean of the per-trial rubric breakdowns.
+- `rubric_penalty` is the mean rubric score the trials lost to `Deduct`
+  criteria (see [Grade](grade.md#scoring-scoring_version-2)).
 - Token and cost totals come from each trial's trajectory `final_metrics`,
   falling back to Harbor's `agent_result`.
 

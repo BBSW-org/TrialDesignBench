@@ -14,8 +14,10 @@ from typing import Any
 
 import pytest
 
+from tests.conftest import DEDUCT_ID, with_deduct
 from trialdesignbench.judge import (
     API_JUDGES,
+    CRITERION_KINDS,
     DEFAULT_JUDGE_MODEL,
     JUDGE_BACKENDS,
     JUDGE_SYSTEM_PROMPT,
@@ -55,6 +57,17 @@ def test_user_message_scoped_to_one_question(rubrics: RubricSet) -> None:
         assert c.criterion in msg
     for _, c in other.criteria():
         assert c.criterion not in msg
+
+
+def test_user_message_tells_requirements_from_penalties(rubrics: RubricSet) -> None:
+    q = with_deduct(rubrics).questions[0]
+    msg = build_user_message(q.question, q.criteria(), JudgeArtifacts({}, None))
+    listed = json.loads(msg.split("## Criteria\n\n")[1])
+    assert [c["kind"] for c in listed] == [*["requirement"] * 3, "penalty"]
+    assert listed[-1]["criterion_id"] == DEDUCT_ID
+    # The prompt defines a verdict for each kind the message can name.
+    for kind in CRITERION_KINDS.values():
+        assert f"A {kind} criterion" in JUDGE_SYSTEM_PROMPT
 
 
 def test_extraction_message_omits_r_code(rubrics: RubricSet) -> None:
