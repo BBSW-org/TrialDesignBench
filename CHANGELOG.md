@@ -112,6 +112,10 @@
   task, so the command failed with "no matching task path". It now adds the
   canary task the job ran, from the task copies beside the job directory
   (#185).
+- Support Python 3.15, and test it in CI. The `harbor` extra could not be
+  installed on Python 3.15 before: litellm, which Harbor depends on, declared
+  `Requires-Python: <3.15` until its 1.109.0 release. No code change was
+  needed (#186).
 
 ### Maintenance
 
