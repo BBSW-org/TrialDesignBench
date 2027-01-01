@@ -63,6 +63,13 @@ def load_job(p) -> dict:  # type: ignore[no-untyped-def]
     )
 
 
+@pytest.fixture
+def host_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The API keys in the process environment, where Harbor reads them."""
+    for name, value in API_ENV.items():
+        monkeypatch.setenv(name, value)
+
+
 def task_policy(p) -> tuple[list[str], list[str]]:  # type: ignore[no-untyped-def]
     """(agent-phase hosts, setup baseline hosts) of the first benchmark task."""
     task = next(
@@ -623,11 +630,13 @@ def test_agent_kwargs_pass_harbor_preflight(
     profile: agents.AgentProfile,
     level: str | None,
     monkeypatch: pytest.MonkeyPatch,
+    host_keys: None,
 ) -> None:
     """Harbor rejects unknown or invalid kwargs before any trial starts.
 
     Run with every effort level so `Effort.levels` never drifts from the
-    Literal in Harbor's agent options.
+    Literal in Harbor's agent options. The preflight also checks that the
+    key of the model's provider is set.
     """
     harbor_config = pytest.importorskip(
         "harbor.models.job.config", reason="harbor not installed"
@@ -661,6 +670,7 @@ def test_harbor_allows_only_the_host_table(
     profile: agents.AgentProfile,
     provider: str,
     monkeypatch: pytest.MonkeyPatch,
+    host_keys: None,
 ) -> None:
     """Harbor's network plan for a run is tdb's, whatever the host exports.
 
@@ -678,8 +688,6 @@ def test_harbor_allows_only_the_host_table(
     trial_module = importlib.import_module("harbor.trial.trial")
     for name in ("ANTHROPIC", "OPENAI", "XAI"):
         monkeypatch.setenv(f"{name}_BASE_URL", "https://proxy.example/v1")
-    for name in API_ENV:
-        monkeypatch.setenv(name, "sk-test")
     p = plan(tasks_dir, tmp_path, [AgentRequest(profile.name, f"{provider}/x")])
     monkeypatch.syspath_prepend(p.env["PYTHONPATH"])
     monkeypatch.delitem(sys.modules, "tdb_harbor_agents", raising=False)
