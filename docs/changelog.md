@@ -16,6 +16,16 @@
 - `tdb dataset check` and `tdb build` now fail when a linked figure is missing.
   Pass `tdb build --allow-missing-figures` to build anyway (#177).
 
+### Maintenance
+
+- The OpenCode Go judge calls the gateway at its documented base URL,
+  `https://opencode.ai/inference/go/openai/v1` (was
+  `https://opencode.ai/zen/go/v1`, which OpenCode no longer documents). The
+  host, and therefore the verifier allowlist, is still `opencode.ai`. The
+  gateway now serves every text model over Chat Completions, including the
+  GPT, Grok, and Muse families that once required the Responses API, so the
+  judge's one-time protocol switch is only a fallback (#179).
+
 ## trialdesignbench 1.7.3
 
 ### Maintenance

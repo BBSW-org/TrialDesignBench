@@ -998,14 +998,15 @@ class OpencodeGoJudge(ApiJudge):
     with the standard library only. Judge models are `opencode-go/<id>` for
     the ids in the gateway's model list.
 
-    The gateway serves each model over exactly one protocol: Chat
-    Completions for most, the Responses API for the GPT, Grok, and Muse
-    Spark families. A request in the other protocol fails with
-    `ModelProtocolUnsupported`, so the judge starts with Chat Completions
-    and switches once per instance. Every request carries a stable
-    `x-opencode-session` header, which the gateway requires, and a
-    `trialdesignbench/<version>` user agent, because generic HTTP-library
-    user agents are blocked.
+    The gateway lists every model with its native API (Chat Completions for
+    most, the Responses API for the GPT, Grok, and Muse families) and serves
+    each text model over the other one as well, so the judge sends Chat
+    Completions. Should the gateway refuse a model in one protocol with
+    `ModelProtocolUnsupported`, as it once did outside a model's native API,
+    the judge switches to the other protocol once per instance. Every request
+    carries a stable `x-opencode-session` header, which the gateway requires,
+    and a `trialdesignbench/<version>` user agent, because generic
+    HTTP-library user agents are blocked.
 
     Some Go models train on request data (for example
     `muse-spark-1.3-contributor`), and the gateway refuses them with HTTP 400
@@ -1016,7 +1017,9 @@ class OpencodeGoJudge(ApiJudge):
     """
 
     backend = JudgeBackend(PROVIDERS["opencode-go"], "opencode-go/grok-4.7")
-    base_url = "https://opencode.ai/zen/go/v1"
+    base_url = "https://opencode.ai/inference/go/openai/v1"
+    """OpenAI-compatible base URL of the gateway, from its model list
+    (`https://opencode.ai/inference/go/v1/models`, `api.*.base_url`)."""
 
     def __init__(
         self,

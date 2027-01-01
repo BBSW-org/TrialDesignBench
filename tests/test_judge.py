@@ -136,18 +136,18 @@ def test_live_judge_default_model(rubrics: RubricSet, cls: type[ApiJudge]) -> No
     assert out.exchanges[-1]["response"]["usage"]
 
 
-@pytest.mark.parametrize(
-    ("model", "protocol"),
-    [("opencode-go/kimi-k3", "chat"), ("opencode-go/grok-4.7", "responses")],
-)
-def test_live_opencode_go_judge(rubrics: RubricSet, model: str, protocol: str) -> None:
+@pytest.mark.parametrize("model", ["opencode-go/kimi-k3", "opencode-go/grok-4.7"])
+def test_live_opencode_go_judge(rubrics: RubricSet, model: str) -> None:
+    """A model whose native API is Chat Completions (kimi-k3) and one whose
+    native API is the Responses API (grok-4.7): the gateway serves both over
+    Chat Completions, so the judge never has to switch."""
     _live("opencode-go")
     q = rubrics.questions[0]
     judge = OpencodeGoJudge(model)
     out = judge.judge(q.question, q.criteria(), _good_answer(rubrics))
     assert [r.verdict for r in out.results] == ["pass"] * len(q.criteria())
     assert all(r.rationale for r in out.results)
-    assert judge.protocol == protocol
+    assert judge.protocol == "chat"
 
 
 def _good_answer(rubrics: RubricSet) -> JudgeArtifacts:
