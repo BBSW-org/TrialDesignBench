@@ -12,6 +12,7 @@ from trialdesignbench.dataset import (
     attach_document,
     check_dataset,
     import_intake,
+    linked_figures,
     load_dataset,
     read_intake,
     select_submissions,
@@ -134,3 +135,57 @@ def test_all_curated_files_import(tmp_path: Path) -> None:
     manifest = import_intake(files, tmp_path / "all")
     assert len(manifest.tasks) == len(files)
     shutil.rmtree(tmp_path / "all")
+
+
+def test_linked_figures() -> None:
+    text = (
+        "![](./images/a-1.jpg) ![Figure 2](images/b.PNG)\n"
+        "\\includegraphics[alt={},max width=\\textwidth]{./images/c_2.jpg}\n"
+        "\\includegraphics{./images/a-1.jpg}\n"
+        "[page](#page-1) ![](https://cdn.example.org/images/d.jpg)\n"
+        "![](./images/../../rubrics.png) ./images/not-a-link.jpg\n"
+    )
+    assert linked_figures(text) == ("a-1.jpg", "b.PNG", "c_2.jpg")
+
+
+def test_figures_are_imported_checked_and_replaced(
+    tmp_path: Path, documents_dir: Path
+) -> None:
+    doc = documents_dir / f"{FIXTURE_TASK_ID}.md"
+    doc.write_text("Text\n\n![](./images/one.jpg)\n")
+    out = tmp_path / "ds"
+
+    import_intake([FIXTURE_INTAKE], out, documents_dir=documents_dir)
+    assert any("images/one.jpg" in p for p in check_dataset(out))
+
+    source = documents_dir / "images"
+    source.mkdir()
+    (source / "one.jpg").write_bytes(b"\xff\xd8one\r\n")
+    (source / "unlinked.jpg").write_bytes(b"other trial")
+    import_intake([FIXTURE_INTAKE], out, documents_dir=documents_dir, force=True)
+    images = out / FIXTURE_TASK_ID / "images"
+    assert [p.name for p in images.iterdir()] == ["one.jpg"]
+    assert (images / "one.jpg").read_bytes() == b"\xff\xd8one\r\n"
+    assert check_dataset(out) == []
+
+    (images / "one.jpg").write_bytes(b"changed")
+    assert any("digest" in p for p in check_dataset(out))
+
+    # A new document replaces the old figures.
+    new = tmp_path / "new.md"
+    new.write_text("No figures\n")
+    attach_document(out, FIXTURE_TASK_ID, new)
+    assert not images.exists()
+    assert check_dataset(out) == []
+
+
+def test_reattach_document_in_place_keeps_figures(
+    tmp_path: Path, documents_dir: Path
+) -> None:
+    (documents_dir / f"{FIXTURE_TASK_ID}.md").write_text("![](./images/one.jpg)\n")
+    (documents_dir / "images").mkdir()
+    (documents_dir / "images" / "one.jpg").write_bytes(b"one")
+    out = tmp_path / "ds"
+    import_intake([FIXTURE_INTAKE], out, documents_dir=documents_dir)
+    attach_document(out, FIXTURE_TASK_ID, out / FIXTURE_TASK_ID / "document.md")
+    assert check_dataset(out) == []

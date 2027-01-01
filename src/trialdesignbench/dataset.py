@@ -7,6 +7,7 @@ Layout written by `import_intake`:
       <task_id>/
         task.json           TaskRecord (agent-visible)
         document.md         protocol/SAP text, when available
+        images/             figures the document links to, when it has any
         rubrics.json        RubricSet (hidden from the agent)
 """
 
@@ -46,10 +47,17 @@ DATASET_FILE = "dataset.json"
 TASK_FILE = "task.json"
 RUBRICS_FILE = "rubrics.json"
 DOCUMENT_FILE = "document.md"
+IMAGES_DIR = "images"
 DEFAULT_DATASET_VERSION = "1.0.0"
 
 _QUESTION_TYPES = ("extraction_only", "derivation_required")
 _IMPORTANCE = ("High", "Medium", "Low")
+# Mathpix exports link figures as `./images/<file>`, in Markdown or LaTeX form.
+_FIGURE_LINK = re.compile(
+    r"(?:\]\(|\\includegraphics(?:\[[^\]]*\])?\{)\s*(?:\./)?images/"
+    r"([\w-][\w.-]*\.(?:jpe?g|png|gif|webp))(?=[\s)}])",
+    re.IGNORECASE,
+)
 
 
 class DatasetError(ValueError):
@@ -218,6 +226,38 @@ def find_document(documents_dir: Path | None, sub: IntakeSubmission) -> Path | N
     return None
 
 
+def linked_figures(document: str) -> tuple[str, ...]:
+    """File names of the figures a document links to under `images/`."""
+    return tuple(sorted(set(_FIGURE_LINK.findall(document))))
+
+
+def missing_figures(task_dir: Path) -> tuple[str, ...]:
+    """Figures `document.md` links to that are not in the task's `images/`."""
+    document = (task_dir / DOCUMENT_FILE).read_text(encoding="utf-8")
+    images = task_dir / IMAGES_DIR
+    return tuple(n for n in linked_figures(document) if not (images / n).is_file())
+
+
+def _copy_figures(document: Path, task_dir: Path) -> None:
+    """Replace the task's `images/` with the linked figures found beside `document`.
+
+    Figures that are not there are skipped here; `check_dataset` and
+    `build_tasks` report them.
+    """
+    source, images = document.parent / IMAGES_DIR, task_dir / IMAGES_DIR
+    text = (task_dir / DOCUMENT_FILE).read_text(encoding="utf-8")
+    found = {
+        n: (source / n).read_bytes()
+        for n in linked_figures(text)
+        if (source / n).is_file()
+    }
+    if images.exists():
+        shutil.rmtree(images)
+    for name, data in found.items():
+        images.mkdir(exist_ok=True)
+        (images / name).write_bytes(data)
+
+
 def _write_json(path: Path, obj: Any) -> None:
     path.write_text(
         json.dumps(obj, indent=2, ensure_ascii=False, default=str) + "\n",
@@ -257,6 +297,7 @@ def import_intake(
         doc_path = find_document(documents_dir, sub)
         if doc_path is not None:
             shutil.copyfile(doc_path, task_dir / DOCUMENT_FILE)
+            _copy_figures(doc_path, task_dir)
             doc_ref = DocumentRef(
                 sha256=sha256_file(task_dir / DOCUMENT_FILE),
                 source=doc_path.name,
@@ -385,6 +426,12 @@ def check_dataset(dataset_dir: Path) -> list[str]:
                 problems.append(f"{prefix} {record.document.path} sha256 mismatch")
             elif not doc.read_text(encoding="utf-8").strip():
                 problems.append(f"{prefix} {record.document.path} is empty")
+            elif absent := missing_figures(task_dir):
+                problems.append(
+                    f"{prefix} {len(absent)} figure(s) linked in "
+                    f"{record.document.path} are missing, for example "
+                    f"{IMAGES_DIR}/{absent[0]}"
+                )
         visible = [q.id for q in record.questions]
         hidden = [q.question.id for q in rubrics.questions]
         if visible != hidden:
@@ -398,7 +445,7 @@ def check_dataset(dataset_dir: Path) -> list[str]:
 def attach_document(
     dataset_dir: Path, task_id: str, document: Path, *, source: str | None = None
 ) -> DatasetManifest:
-    """Add or replace a task's source document and refresh digests."""
+    """Add or replace a task's source document and figures; refresh digests."""
     manifest = load_manifest(dataset_dir)
     task_dir = dataset_dir / task_id
     record = load_task(task_dir)
@@ -406,6 +453,7 @@ def attach_document(
     if not text.strip():
         raise DatasetError(f"{document} is empty")
     (task_dir / DOCUMENT_FILE).write_text(text, encoding="utf-8")
+    _copy_figures(document, task_dir)
     updated = record.model_copy(
         update={
             "document": DocumentRef(

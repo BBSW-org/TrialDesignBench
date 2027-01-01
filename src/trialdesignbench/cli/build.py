@@ -70,6 +70,13 @@ def build(
             help="Build tasks without a source document (smoke tests only).",
         ),
     ] = False,
+    allow_missing_figures: Annotated[
+        bool,
+        typer.Option(
+            "--allow-missing-figures",
+            help="Build tasks whose document links to figures the dataset lacks.",
+        ),
+    ] = False,
 ) -> None:
     """Materialize dataset tasks as Harbor task directories."""
     if grader_source not in ("image", "pypi", "editable"):
@@ -89,6 +96,7 @@ def build(
         memory_mb=memory_mb,
         judge_model=judge_model,
         allow_missing_document=allow_missing_document,
+        allow_missing_figures=allow_missing_figures,
     )
     try:
         info = build_tasks(
@@ -104,6 +112,11 @@ def build(
         warn(
             "built without source documents (not valid for evaluation): "
             + ", ".join(info["tasks_missing_document"])
+        )
+    if info["tasks_missing_figures"]:
+        warn(
+            "built without some linked figures: "
+            + ", ".join(info["tasks_missing_figures"])
         )
     console.print(
         f"[green]built[/green] {len(info['task_ids'])} task(s) in {escape(str(out))} "
