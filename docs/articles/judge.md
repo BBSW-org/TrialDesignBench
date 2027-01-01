@@ -91,16 +91,19 @@ including reasoning tokens.
 
 ### `opencode-go`
 
-`OpencodeGoJudge` grades over the [OpenCode Go](https://opencode.ai/docs/go)
-gateway, an OpenAI-compatible API, with structured JSON output and the
-standard library only, so no extra is needed. Judge models are
-`opencode-go/<id>` for the ids in the gateway's model list. The gateway
-serves each model over exactly one protocol, Chat Completions for most and
-the Responses API for the GPT, Grok, and Muse Spark families; the judge
-starts with Chat Completions and switches once when the gateway answers
-`ModelProtocolUnsupported`. Each question's judge log records the protocol
-used. No sampling parameters are sent. Every request carries a stable
-`x-opencode-session` header, which the gateway requires, and a
+`OpencodeGoJudge` grades over the
+[OpenCode Go](https://opencode.ai/v2/docs/console/go/) gateway, an
+OpenAI-compatible API, with structured JSON output and the standard library
+only, so no extra is needed. Judge models are `opencode-go/<id>` for the ids
+in the gateway's [model list](https://opencode.ai/inference/go/v1/models).
+The gateway lists every model with its native API (Chat Completions for
+most, the Responses API for the GPT, Grok, and Muse families) and serves
+each text model over the other one as well, so the judge sends Chat
+Completions. If the gateway refuses a model in one protocol with
+`ModelProtocolUnsupported`, as it once did outside a model's native API, the
+judge switches to the other protocol once. Each question's judge log records
+the protocol used. No sampling parameters are sent. Every request carries a
+stable `x-opencode-session` header, which the gateway requires, and a
 `trialdesignbench/<version>` user agent, because generic HTTP-library user
 agents are blocked.
 
@@ -167,7 +170,7 @@ pypi`). Only the judge key and `TDB_JUDGE_MODEL` are passed to it, so custom
 base URLs (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`) do not apply inside
 Harbor. Standalone `tdb grade` uses each SDK's defaults, which honor those
 variables; the xAI judge always dials `api.x.ai:443` and the OpenCode Go
-judge always calls `https://opencode.ai/zen/go/v1`.
+judge always calls `https://opencode.ai/inference/go/openai/v1`.
 
 ## Dry runs without a key
 
