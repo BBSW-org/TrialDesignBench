@@ -45,7 +45,7 @@ from trialdesignbench.build import (
     BUILD_MANIFEST,
     ENVIRONMENT_HOSTS_MARKER,
 )
-from trialdesignbench.canary import write_canary_task
+from trialdesignbench.canary import CANARY_TASK_ID, write_canary_task
 from trialdesignbench.judge import DEFAULT_JUDGE_MODEL, judge_backend
 from trialdesignbench.provenance import (
     digest_tree,
@@ -512,6 +512,38 @@ def execute(plan: RunPlan) -> int:
     return proc.returncode
 
 
+def canary_task_of(job_dir: Path) -> Path | None:
+    """The canary task a recorded job ran, or None when it ran none.
+
+    `tdb run --canary` writes the task into the job's task copies, beside the
+    job directory, and Harbor records that path in the job's `config.json`.
+    The copies are looked up beside the job directory too, so a job moved
+    together with them is still found.
+    """
+    try:
+        config = json.loads((job_dir / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    tasks = config.get("tasks") if isinstance(config, dict) else None
+    recorded = [
+        Path(t["path"])
+        for t in tasks or []
+        if isinstance(t, dict) and t.get("path")
+        if Path(t["path"]).name == CANARY_TASK_ID
+    ]
+    if not recorded:
+        return None
+    beside = job_dir.parent / f"{job_dir.name}.tasks" / CANARY_TASK_ID
+    found = next((p for p in (recorded[0], beside) if p.is_dir()), None)
+    if found is None:
+        raise RunError(
+            f"{job_dir} has a network canary trial, and the canary task it ran "
+            f"is at neither {recorded[0]} nor {beside}. Keep the job's task "
+            f"copies (`{job_dir.name}.tasks`) beside the job directory."
+        )
+    return found
+
+
 def regrade_command(
     job_dir: Path,
     tasks_dir: Path,
@@ -520,15 +552,21 @@ def regrade_command(
     jobs_dir: Path | None = None,
     n_concurrent: int | None = None,
 ) -> list[str]:
-    """`harbor job regrade` command for a recorded job."""
-    command = [
-        "harbor",
-        "job",
-        "regrade",
-        str(job_dir.resolve()),
-        "-p",
-        str(tasks_dir.resolve()),
-    ]
+    """`harbor job regrade` command for a recorded job.
+
+    Harbor wants a task for every trial of the job. Built tasks have no
+    canary task, so a job that was run with `--canary` is regraded with
+    `tasks_dir` plus the canary task it ran.
+    """
+    job_dir = job_dir.resolve()
+    task_paths = [tasks_dir.resolve()]
+    if not (tasks_dir / CANARY_TASK_ID).is_dir():
+        canary = canary_task_of(job_dir)
+        if canary is not None:
+            task_paths.append(canary.resolve())
+    command = ["harbor", "job", "regrade", str(job_dir)]
+    for path in task_paths:
+        command += ["-p", str(path)]
     if jobs_dir is not None:
         command += ["-o", str(jobs_dir.resolve())]
     if job_name is not None:

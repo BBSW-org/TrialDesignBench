@@ -168,3 +168,8 @@ This wraps `harbor job regrade`. The recorded agent outputs and trajectories
 are re-scored with the verifier from `--tasks` (for example after a rubric or
 grader change). No agent is re-run and no agent credentials are needed; the
 judge still needs its provider's key (`ANTHROPIC_API_KEY` by default).
+
+Harbor needs a task for every trial of the job, and built tasks have no
+canary task. For a job that was run with `--canary`, `tdb regrade` adds the
+canary task the job ran, from the task copies beside the job directory
+(`<jobs_dir>/<job_name>.tasks/`). Keep the two together when moving a job.
