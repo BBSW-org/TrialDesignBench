@@ -1,7 +1,7 @@
 # Agents
 
 `tdb run` launches agents through Harbor's
-[preintegrated agents](https://docs.harborframework.com/core-concepts/agents/pre-integrated-agents).
+[preintegrated agents](https://docs.harborframework.com/agents/pre-integrated-agents).
 Harbor supports more agents than TrialDesignBench allows. TrialDesignBench
 supports an agent only when its web tools can be disabled, its network egress
 can be limited to the model API, and Harbor writes an ATIF trajectory that the
@@ -16,7 +16,7 @@ The tables on this page list the agents registered in
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | [Claude Code](https://code.claude.com/docs) | 2.1.358 | In the image | `anthropic` | `api`, `subscription` |
 | `codex` | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) | 0.180.0 | In the image | `openai` | `api`, `subscription` |
-| `grok-build` | [Grok Build](https://docs.x.ai/build/overview) | 1.0.116 | By Harbor at setup | `xai` | `api` |
+| `grok-build` | [Grok Build](https://docs.grok.com/build/overview) | 1.0.116 | By Harbor at setup | `xai` | `api` |
 | `opencode` | [OpenCode](https://opencode.ai/docs/) | 2.7.0 | In the image | `anthropic`, `openai`, `xai`, `opencode-go` | `api` |
 
 Key details for the supported agents:
