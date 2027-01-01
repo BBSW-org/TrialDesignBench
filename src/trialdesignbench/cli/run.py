@@ -139,9 +139,16 @@ def regrade(
     dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
 ) -> None:
     """Re-score recorded trials with a new grader or rubrics (no agent re-run)."""
-    command = regrade_command(
-        job_dir, tasks, job_name=job_name, jobs_dir=jobs_dir, n_concurrent=n_concurrent
-    )
+    try:
+        command = regrade_command(
+            job_dir,
+            tasks,
+            job_name=job_name,
+            jobs_dir=jobs_dir,
+            n_concurrent=n_concurrent,
+        )
+    except RunError as exc:
+        fail(str(exc))
     console.print(f"command: {escape(shlex.join(command))}")
     if dry_run:
         return

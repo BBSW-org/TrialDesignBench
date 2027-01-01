@@ -53,6 +53,11 @@
   writes for Codex subagents), to any depth. A violation in one names it in
   the new `network_violations[].subagent` field of `grade.json`, and an
   embedded trajectory that cannot be read is a grading `error` (#180).
+- `tdb regrade` re-scores a job that was run with `--canary` with rebuilt
+  tasks. Harbor needs a task for every trial, and built tasks have no canary
+  task, so the command failed with "no matching task path". It now adds the
+  canary task the job ran, from the task copies beside the job directory
+  (#185).
 
 ### Maintenance
 

@@ -11,10 +11,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.conftest import FIXTURE_TASK_ID, requires_docker
 from trialdesignbench import agents, environment
 from trialdesignbench.build import BuildOptions, build_tasks
+from trialdesignbench.canary import CANARY_TASK_ID
+from trialdesignbench.cli.main import app
 from trialdesignbench.judge import JUDGE_BACKENDS, JudgeBackend
 from trialdesignbench.provenance import sha256_file
 from trialdesignbench.run import (
@@ -600,7 +603,52 @@ def test_plugin_copy_imports_standalone(
 def test_regrade_command(tmp_path: Path) -> None:
     cmd = regrade_command(tmp_path / "job", tmp_path / "tasks", job_name="r1")
     assert cmd[:3] == ["harbor", "job", "regrade"]
-    assert "-p" in cmd and "--job-name" in cmd
+    assert cmd[4:6] == ["-p", str(tmp_path / "tasks")] and cmd.count("-p") == 1
+    assert "--job-name" in cmd
+
+
+def _canary_job(jobs_dir: Path, recorded: Path) -> Path:
+    """A job directory whose config records a canary task at `recorded`."""
+    job = jobs_dir / "j1"
+    job.mkdir(parents=True)
+    tasks = [{"path": str(recorded)}, {"path": str(recorded.parent / "task-a")}]
+    (job / "config.json").write_text(json.dumps({"tasks": tasks}))
+    return job
+
+
+def test_regrade_adds_the_canary_task_the_job_ran(tmp_path: Path) -> None:
+    """Built tasks have no canary task, and Harbor wants one for its trial."""
+    canary = tmp_path / "jobs" / "j1.tasks" / CANARY_TASK_ID
+    canary.mkdir(parents=True)
+    job = _canary_job(tmp_path / "jobs", canary)
+    rebuilt = tmp_path / "tasks-v2"
+    rebuilt.mkdir()
+    cmd = regrade_command(job, rebuilt)
+    assert cmd[4:8] == ["-p", str(rebuilt), "-p", str(canary)]
+
+    # Tasks that already hold a canary task are passed alone.
+    (rebuilt / CANARY_TASK_ID).mkdir()
+    assert regrade_command(job, rebuilt).count("-p") == 1
+
+
+def test_regrade_finds_the_canary_task_of_a_moved_job(tmp_path: Path) -> None:
+    job = _canary_job(tmp_path / "moved", tmp_path / "gone" / CANARY_TASK_ID)
+    tasks = tmp_path / "tasks"
+    with pytest.raises(RunError, match=r"network canary trial.*j1\.tasks"):
+        regrade_command(job, tasks)
+    beside = tmp_path / "moved" / "j1.tasks" / CANARY_TASK_ID
+    beside.mkdir(parents=True)
+    assert regrade_command(job, tasks)[6:8] == ["-p", str(beside)]
+
+
+def test_cli_regrade_dry_run_with_canary(tmp_path: Path) -> None:
+    job = _canary_job(tmp_path / "jobs", tmp_path / "gone" / CANARY_TASK_ID)
+    args = ["regrade", str(job), "--tasks", str(tmp_path / "tasks"), "--dry-run"]
+    r = CliRunner().invoke(app, args)
+    assert r.exit_code == 1 and "network canary trial" in r.output
+    (tmp_path / "jobs" / "j1.tasks" / CANARY_TASK_ID).mkdir(parents=True)
+    r = CliRunner().invoke(app, args)
+    assert r.exit_code == 0 and r.output.count(" -p ") == 2
 
 
 def test_job_yaml_parses_with_harbor_jobconfig(tasks_dir: Path, tmp_path: Path) -> None:
