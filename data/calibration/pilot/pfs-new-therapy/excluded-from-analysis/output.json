@@ -1,0 +1,13 @@
+{
+  "output": [
+    {
+      "id": "C-002",
+      "design_element": "Hypotheses/Endpoints",
+      "question": "In the primary analysis of progression-free survival (PFS), how is a patient handled who starts a new anticancer therapy before documented progression or death? State whether the patient has an event or is censored, and on which date.",
+      "question_type": "extraction_only",
+      "output": {
+        "extracted_value": "Such a patient is removed from the primary PFS analysis population and is not analyzed for PFS (Section 6.4.2.3)."
+      }
+    }
+  ]
+}

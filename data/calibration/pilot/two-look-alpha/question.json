@@ -13,7 +13,7 @@
       "criteria": [
         {
           "criterion_id": "C-001/inputs-used/1",
-          "criterion": "Uses an overall one-sided alpha of 0.025, an interim nominal one-sided level of 0.001, and an interim information fraction of 0.75",
+          "criterion": "States the three inputs: an overall one-sided alpha of 0.025, an interim nominal one-sided level of 0.001, and an interim information fraction of 0.75",
           "importance": "Medium",
           "scoring": "Add"
         }

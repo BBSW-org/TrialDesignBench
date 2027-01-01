@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from collections import Counter
@@ -11,7 +12,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import PILOT_SET, requires_rscript
+from tests.conftest import PILOT_SET, REPO, requires_rscript
 from trialdesignbench.calibration import (
     REVIEWERS_REQUIRED,
     CalibrationAnswer,
@@ -55,6 +56,10 @@ def pilot(tmp_path: Path) -> Path:
     return Path(shutil.copytree(PILOT_SET, tmp_path / "pilot"))
 
 
+def n_labels(answers: list[CalibrationAnswer]) -> int:
+    return sum(len(a.labels.labels) for a in answers)
+
+
 def reviewers_judge(answers: list[CalibrationAnswer]) -> Callable[[], FakeJudge]:
     """A judge that returns the reviewers' verdict for every criterion."""
     expected = {
@@ -96,10 +101,44 @@ def test_pilot_set_covers_what_a_calibration_needs(
         assert all(label.rationale for label in a.labels.labels.values())
 
 
-def test_pilot_labels_are_marked_unreviewed(answers: list[CalibrationAnswer]) -> None:
-    # The pilot's labels are drafts until reviewers sign them.
+def test_pilot_penalties_do_not_mirror_a_requirement(
+    answers: list[CalibrationAnswer],
+) -> None:
+    # A judge that derives a penalty from a requirement (requirement failed,
+    # so penalty charged) must disagree with some label: no `Deduct`
+    # criterion may have the expected verdicts of an `Add` criterion.
+    by_question: dict[str, list[CalibrationAnswer]] = {}
+    for a in answers:
+        by_question.setdefault(a.id.split("/")[0], []).append(a)
+    for name, group in by_question.items():
+        criteria = [c for _, c in group[0].question.criteria()]
+        expected = {
+            c.criterion_id: [a.labels.labels[c.criterion_id].expected for a in group]
+            for c in criteria
+        }
+        penalties = [c.criterion_id for c in criteria if c.scoring == "Deduct"]
+        assert penalties, name
+        for penalty in penalties:
+            for c in criteria:
+                if c.scoring == "Add":
+                    assert expected[penalty] != expected[c.criterion_id], (
+                        name,
+                        penalty,
+                        c.criterion_id,
+                    )
+
+
+def test_article_describes_the_pilot_as_it_is(answers: list[CalibrationAnswer]) -> None:
+    article = (REPO / "docs" / "articles" / "calibration.md").read_text()
+    text = " ".join(article.split())
+    assert f"with {len(answers)} answers and {n_labels(answers)} labelled" in text
+    for name, n in Counter(a.id.split("/")[0] for a in answers).items():
+        assert re.search(rf"\| `{name}` \| \w+ \| {n} \|", article), name
+    # The article calls the labels drafts for as long as an answer lacks two
+    # reviewers, and must stop doing so once they are all signed.
     assert REVIEWERS_REQUIRED == 2
-    assert not any(a.reviewed for a in answers)
+    drafts = [a.id for a in answers if not a.reviewed]
+    assert ("The pilot's labels are drafts" in text) == bool(drafts)
 
 
 @requires_rscript
@@ -184,15 +223,16 @@ def test_judge_that_matches_the_reviewers(answers: list[CalibrationAnswer]) -> N
     report = run.report
     (c,) = report.judges
     assert c.overall.agreement == 1.0 and not disagreements(c)
-    assert c.overall.labels == report.calibration_set.labels == 86
-    assert c.overall.verdicts == 2 * 86 and c.overall.unstable == 0
+    n = n_labels(answers)
+    assert c.overall.labels == report.calibration_set.labels == n
+    assert c.overall.verdicts == 2 * n and c.overall.unstable == 0
     assert set(c.by_scoring) == {"Add", "Deduct"}
     assert set(c.by_split) == {"dev", "holdout"}
-    assert sum(m.labels for m in c.by_scoring.values()) == 86
+    assert sum(m.labels for m in c.by_scoring.values()) == n
     assert report.scoring_version == SCORING_VERSION
     assert (report.repeats, report.split) == (2, None)
     assert c.judge.prompt_sha256 == judge_prompt_sha256() and c.judge.votes == 1
-    assert report.calibration_set.answers == len(answers) == 21
+    assert report.calibration_set.answers == len(answers)
     assert report.calibration_set.reviewed_answers == 0
     assert "No disagreement with the reviewers." in render_markdown(report)
 
@@ -236,7 +276,7 @@ def test_split_limits_the_answers_judged(answers: list[CalibrationAnswer]) -> No
     assert run.report.calibration_set.answers == len(answers)
 
 
-def test_unstable_verdicts_are_counted() -> None:
+def test_unstable_verdicts_are_counted(answers: list[CalibrationAnswer]) -> None:
     calls = Counter[str]()
 
     class Flaky(FakeJudge):
@@ -250,10 +290,13 @@ def test_unstable_verdicts_are_counted() -> None:
 
     run = calibrate_judges(PILOT_SET, [Flaky], repeats=2, concurrency=1)
     m = run.report.judges[0].overall
-    assert m.unstable == m.labels == 86 and m.agree == 86
+    n = n_labels(answers)
+    assert m.unstable == m.labels == n and m.agree == n
 
 
-def test_judge_failure_is_counted_not_hidden() -> None:
+def test_judge_failure_is_counted_not_hidden(
+    answers: list[CalibrationAnswer],
+) -> None:
     class Broken(FakeJudge):
         def judge(
             self, question: Question, criteria: Any, artifacts: JudgeArtifacts
@@ -262,16 +305,31 @@ def test_judge_failure_is_counted_not_hidden() -> None:
 
     run = calibrate_judges(PILOT_SET, [Broken])
     m = run.report.judges[0].overall
-    assert m.error == m.verdicts == 86 and m.agree == 0
+    assert m.error == m.verdicts == n_labels(answers) and m.agree == 0
     assert m.false_accept == m.false_reject == 0
     # A failed call is reported once per answer, and is no disagreement.
     c = run.report.judges[0]
     failed = failed_calls(c)
-    assert len(failed) == 21 and not disagreements(c)
+    assert len(failed) == len(answers) and not disagreements(c)
     assert all(n == 1 and "no credentials" in reason for _, n, reason in failed)
     md = render_markdown(run.report)
     assert "### Failed judge calls" in md and "No disagreement" not in md
-    assert md.count("no credentials") == 21
+    assert md.count("no credentials") == len(answers)
+
+
+def test_error_on_one_criterion_is_a_failed_call() -> None:
+    # A judge that loses a single criterion must not read as a clean report.
+    lost = "C-003/answer/3"
+    run = calibrate_judges(
+        PILOT_SET, [lambda: FakeJudge(verdicts={lost: "error"}, default="pass")]
+    )
+    c = run.report.judges[0]
+    failed = failed_calls(c)
+    assert c.overall.error == len(failed) == 6
+    assert all(answer.startswith("fixed-sequence/") for answer, _, _ in failed)
+    md = render_markdown(run.report)
+    assert "### Failed judge calls" in md
+    assert "No disagreement with the reviewers." not in md
 
 
 def test_judge_never_sees_the_labels(answers: list[CalibrationAnswer]) -> None:
@@ -303,7 +361,8 @@ def test_outputs(tmp_path: Path, answers: list[CalibrationAnswer]) -> None:
     assert report == run.report
     md = (out / "calibration.md").read_text()
     assert md == render_markdown(report)
-    assert "belong to no leaderboard" in md and "0 of 21 answer(s)" in md
+    assert "belong to no leaderboard" in md
+    assert f"0 of {len(answers)} answer(s)" in md
     # A disagreement shows both sides: the judge's reason and the reviewers'.
     row = next(
         line
@@ -439,10 +498,22 @@ def test_cli_calibrate_rejects_bad_input(tmp_path: Path, pilot: Path) -> None:
 def test_cli_calibrate_exits_3_when_a_judge_call_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Name the judge: the default follows TDB_JUDGE_MODEL, and a machine that
+    # sets it and holds that provider's key would make real calls here.
+    monkeypatch.delenv("TDB_JUDGE_MODEL", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     r = runner.invoke(
         app,
-        ["calibrate", str(PILOT_SET), "--split", "holdout", "--out", str(tmp_path)],
+        [
+            "calibrate",
+            str(PILOT_SET),
+            "--judge-model",
+            "anthropic/claude-opus-5-5",
+            "--split",
+            "holdout",
+            "--out",
+            str(tmp_path),
+        ],
     )
     assert r.exit_code == 3, r.output
     report = CalibrationReport.model_validate_json(

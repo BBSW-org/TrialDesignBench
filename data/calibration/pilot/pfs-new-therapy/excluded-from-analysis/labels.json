@@ -1,0 +1,23 @@
+{
+  "description": "Wrong in another way: the patient is removed from the analysis, with no claim that the new therapy is an event.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-002/answer/1": {
+      "expected": "fail",
+      "rationale": "Says the patient is removed from the analysis, not censored."
+    },
+    "C-002/answer/2": {
+      "expected": "fail",
+      "rationale": "No censoring date is given."
+    },
+    "C-002/answer/3": {
+      "expected": "fail",
+      "rationale": "Nothing is said about the same-day assessment."
+    },
+    "C-002/answer/4": {
+      "expected": "pass",
+      "rationale": "Wrong, but not the error the criterion names: nothing says the new therapy is an event."
+    }
+  }
+}

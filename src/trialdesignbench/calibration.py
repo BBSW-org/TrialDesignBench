@@ -371,18 +371,19 @@ def disagreements(calibration: JudgeCalibration) -> list[CalibrationJudgment]:
 def failed_calls(calibration: JudgeCalibration) -> list[tuple[str, int, str]]:
     """Answers with failed judge calls: (answer id, failed repeats, first reason).
 
-    A call judges every criterion of an answer, so a failed one marks them all
-    `error` and an answer's first criterion stands for the rest.
+    A repeat counts as failed when any criterion of the answer came back as
+    `error`. The API judges fail a whole call, so that is every criterion.
     """
-    failed: dict[str, tuple[int, str]] = {}
+    repeats: dict[str, set[int]] = {}
+    reasons: dict[str, str] = {}
     for j in calibration.judgments:
-        if j.answer_id in failed:
-            continue
-        reasons = [
-            r for v, r in zip(j.verdicts, j.rationales, strict=True) if v == "error"
-        ]
-        failed[j.answer_id] = (len(reasons), reasons[0] if reasons else "")
-    return [(answer, n, reason) for answer, (n, reason) in failed.items() if n]
+        for repeat, (verdict, reason) in enumerate(
+            zip(j.verdicts, j.rationales, strict=True)
+        ):
+            if verdict == "error":
+                repeats.setdefault(j.answer_id, set()).add(repeat)
+                reasons.setdefault(j.answer_id, reason)
+    return [(answer, len(r), reasons[answer]) for answer, r in repeats.items()]
 
 
 def _cell(text: str) -> str:

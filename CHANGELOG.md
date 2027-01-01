@@ -28,7 +28,7 @@
     - Calibration results describe judges. They are written to their own
       files and never enter `tdb report`.
     - `data/calibration/pilot` is a first set: three synthetic questions with
-      21 answers and 86 labelled criteria, covering a derivation, a date
+      22 answers and 90 labelled criteria, covering a derivation, a date
       rule, and invented procedures that `Deduct` criteria penalize. Its
       labels are drafts until two reviewers have agreed on them, and every
       report says how many answers are in that state.

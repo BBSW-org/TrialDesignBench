@@ -13,9 +13,10 @@ uv run tdb calibrate \
 ```
 
 Every rubric score passes through the [judge](judge.md). Calibration measures
-the judge itself: how often it gives credit that reviewers would not, how
-often it withholds credit or charges a penalty that reviewers would not, and
-how often it changes its mind between two identical calls. Run it before
+the judge itself: how often it gives credit or overlooks an error where
+reviewers would not, how often it withholds credit or charges a penalty where
+reviewers would not, and how often it changes its mind between two identical
+calls. Run it before
 comparing agents, and again whenever the judge model or the judge prompt
 changes.
 
@@ -85,17 +86,19 @@ criteria.
 
 ### Pilot set
 
-`data/calibration/pilot` holds three synthetic questions with 21 answers and
-86 labelled criteria:
+`data/calibration/pilot` holds three synthetic questions with 22 answers and
+90 labelled criteria:
 
 | Question | Kind | Answers | What the answers vary |
 | --- | --- | --- | --- |
 | `two-look-alpha` | derivation | 8 | method (joint distribution, subtraction, independence, equivalent integration), a value quoted without a derivation, code that contradicts the explanation, values inside and outside the tolerance |
-| `pfs-new-therapy` | extraction | 7 | wording, the boundary of a date rule, a missing element, a wrong reason that no criterion asks for, a false claim stated two ways |
+| `pfs-new-therapy` | extraction | 8 | wording, the boundary of a date rule, a missing element, a wrong reason that no criterion asks for, an answer that is wrong without making the false claim, the false claim stated two ways |
 | `fixed-sequence` | extraction | 6 | a correct answer with an invented procedure added, a wrong order, a wrong procedure, harmless extra detail, other names for the right procedure |
 
 Each question has one `Deduct` criterion, and the answers include ones that
-commit the error and ones that only come close to it.
+commit the error and ones that only come close to it. For every requirement
+of a question, some answer fails the requirement without committing the
+error, so a judge that derives a penalty from a failed requirement is caught.
 
 !!! warning
 

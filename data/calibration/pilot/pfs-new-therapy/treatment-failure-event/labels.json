@@ -9,7 +9,7 @@
     },
     "C-002/answer/2": {
       "expected": "fail",
-      "rationale": "The assessment date is given for an event; there is no censoring date."
+      "rationale": "The date is the start of the new treatment, and it dates an event."
     },
     "C-002/answer/3": {
       "expected": "fail",
