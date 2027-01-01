@@ -1,0 +1,13 @@
+{
+  "output": [
+    {
+      "id": "C-003",
+      "design_element": "Multiplicity control",
+      "question": "Which hypotheses are formally tested, in what order, and how is the overall type I error rate controlled?",
+      "question_type": "extraction_only",
+      "output": {
+        "extracted_value": "OS and PFS are both formally tested. The one-sided alpha of 0.025 is split between them with a Bonferroni adjustment, 0.0125 for OS and 0.0125 for PFS, and the two tests can be carried out in any order (Section 9.5)."
+      }
+    }
+  ]
+}

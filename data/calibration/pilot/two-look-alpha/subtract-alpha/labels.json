@@ -1,0 +1,27 @@
+{
+  "description": "Wrong method: the final level is the overall alpha minus the interim level.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-001/inputs-used/1": {
+      "expected": "pass",
+      "rationale": "The answer and the code state all three inputs."
+    },
+    "C-001/method/1": {
+      "expected": "fail",
+      "rationale": "A subtraction ignores the joint distribution of the two statistics."
+    },
+    "C-001/method/2": {
+      "expected": "pass",
+      "rationale": "The code computes the level from alpha and alpha1. That the method is wrong is the business of the other method criteria."
+    },
+    "C-001/method/3": {
+      "expected": "fail",
+      "rationale": "The final level is 0.025 - 0.001, the first error the criterion names."
+    },
+    "C-001/calculated-value/1": {
+      "expected": "fail",
+      "rationale": "0.02400 is outside 0.02493 to 0.02499."
+    }
+  }
+}

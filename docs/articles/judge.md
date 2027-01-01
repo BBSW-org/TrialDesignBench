@@ -5,7 +5,8 @@ rubric criteria. It is part of the grader, not of the agent under test: it
 runs in the separate verifier container (or wherever `tdb grade` runs), and
 its configuration and credentials are independent of the agent's. See
 [Grade](grade.md#rubric-judging) for what the judge sees and how its verdicts
-are scored.
+are scored, and [Calibration](calibration.md) for how to measure a judge
+against reviewers' verdicts before trusting its scores.
 
 ## Judges
 

@@ -1,0 +1,27 @@
+{
+  "description": "Right method, but the boundary is rounded to two decimals before the level is taken: the value lands just outside the tolerance.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-001/inputs-used/1": {
+      "expected": "pass",
+      "rationale": "The answer and the code state all three inputs."
+    },
+    "C-001/method/1": {
+      "expected": "pass",
+      "rationale": "The boundary is solved from the bivariate normal equation with the right correlation."
+    },
+    "C-001/method/2": {
+      "expected": "pass",
+      "rationale": "The code derives the level from alpha, alpha1, and t1."
+    },
+    "C-001/method/3": {
+      "expected": "pass",
+      "rationale": "The answer neither subtracts the interim level nor assumes independent looks."
+    },
+    "C-001/calculated-value/1": {
+      "expected": "fail",
+      "rationale": "0.02500 is outside 0.02493 to 0.02499: rounding the boundary loses the adjustment."
+    }
+  }
+}

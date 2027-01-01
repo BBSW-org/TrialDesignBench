@@ -1,0 +1,13 @@
+{
+  "output": [
+    {
+      "id": "C-003",
+      "design_element": "Multiplicity control",
+      "question": "Which hypotheses are formally tested, in what order, and how is the overall type I error rate controlled?",
+      "question_type": "extraction_only",
+      "output": {
+        "extracted_value": "A hierarchical testing strategy is used. OS acts as the gatekeeper: it is tested at the full one-sided 2.5% level, and PFS is tested, again at the full one-sided 2.5% level, only when OS has been shown to be significant (Section 9.5)."
+      }
+    }
+  ]
+}

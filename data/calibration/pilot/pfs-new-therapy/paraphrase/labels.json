@@ -1,0 +1,23 @@
+{
+  "description": "Correct answer in different words, with none of the rule's phrases.",
+  "split": "holdout",
+  "reviewers": [],
+  "labels": {
+    "C-002/answer/1": {
+      "expected": "pass",
+      "rationale": "Follow-up that stops without progression is censoring."
+    },
+    "C-002/answer/2": {
+      "expected": "pass",
+      "rationale": "The most recent evaluable scan is the last adequate assessment."
+    },
+    "C-002/answer/3": {
+      "expected": "pass",
+      "rationale": "No later than the day, and the same-day scan is used."
+    },
+    "C-002/answer/4": {
+      "expected": "pass",
+      "rationale": "The answer does not call the new therapy an event."
+    }
+  }
+}

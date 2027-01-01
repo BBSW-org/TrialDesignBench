@@ -1,0 +1,60 @@
+{
+  "question": {
+    "id": "C-001",
+    "design_element": "Interim analyses",
+    "design_element_other": "",
+    "question": "The primary endpoint is tested at one interim analysis and at the final analysis. The overall one-sided type I error rate is 0.025. The interim analysis takes place at an information fraction of 0.75 and uses a nominal one-sided significance level of 0.001. What nominal one-sided significance level at the final analysis keeps the overall type I error rate at 0.025?",
+    "question_type": "derivation_required"
+  },
+  "rubrics": [
+    {
+      "artifact": "output.json",
+      "dimension": "Inputs used",
+      "criteria": [
+        {
+          "criterion_id": "C-001/inputs-used/1",
+          "criterion": "Uses an overall one-sided alpha of 0.025, an interim nominal one-sided level of 0.001, and an interim information fraction of 0.75",
+          "importance": "Medium",
+          "scoring": "Add"
+        }
+      ]
+    },
+    {
+      "artifact": "output.json",
+      "dimension": "Method",
+      "criteria": [
+        {
+          "criterion_id": "C-001/method/1",
+          "criterion": "Solves for the final boundary from the joint distribution of the interim and final test statistics, which are bivariate normal with correlation sqrt(0.75) = 0.866. A bivariate normal probability, a numerical integration over the interim statistic, or a group sequential package that does the same are all acceptable",
+          "importance": "High",
+          "scoring": "Add"
+        },
+        {
+          "criterion_id": "C-001/method/2",
+          "criterion": "The R code computes the final level from the inputs rather than assigning it as a constant",
+          "importance": "Medium",
+          "scoring": "Add"
+        },
+        {
+          "criterion_id": "C-001/method/3",
+          "criterion": "Obtains the final level by subtracting the interim level from the overall alpha (0.025 - 0.001), or by treating the interim and final test statistics as independent",
+          "importance": "High",
+          "scoring": "Deduct"
+        }
+      ]
+    },
+    {
+      "artifact": "output.json",
+      "dimension": "Calculated value",
+      "criteria": [
+        {
+          "criterion_id": "C-001/calculated-value/1",
+          "criterion": "Reports a final nominal one-sided significance level of 0.02496 (accept 0.02493 to 0.02499)",
+          "importance": "High",
+          "scoring": "Add"
+        }
+      ]
+    }
+  ],
+  "source": "Synthetic. Under the null hypothesis the interim and final Z statistics of a group sequential test are bivariate normal with correlation sqrt(0.75). With an interim boundary of qnorm(1 - 0.001) = 3.0902, the final boundary c2 that solves P(Z1 >= 3.0902 or Z2 >= c2) = 0.025 is 1.9606, a nominal one-sided level of 0.024962. The same design is gsDesign(k = 2, test.type = 1, alpha = 0.025, timing = 0.75, sfu = sfPoints, sfupar = 0.04). Subtracting gives 0.02400 and independence gives 0.02402."
+}

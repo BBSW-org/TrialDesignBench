@@ -57,6 +57,7 @@ src/trialdesignbench/
                    official SDKs; OpencodeGoJudge with the stdlib), FakeJudge
   grade.py         deterministic checks + rubric judging + outputs (delicate)
   scoring.py       versioned scoring rules, pure functions
+  calibration.py   judge calibration: calibration sets, metrics, report
   agents.py        supported agents: providers, credentials, hosts, closed-book settings
   harbor_agents.py Harbor plugin: Harbor's adapters with the instruction kept off
                    exec argv and env (an argument over 128 KiB kills the trial)
@@ -152,6 +153,14 @@ src/trialdesignbench/
   the kebab-case name), and the SDK extra is `judge-<provider>` (`judge`
   installs all). Tests enforce the rule, the extras, and the docs table; do
   not add a judge under another name or accept unprefixed judge models.
+- `tdb calibrate` measures a judge on a calibration set
+  (`data/calibration/`) through the grader's own `grade_question`, so a
+  change to the judge prompt, contract, or voting is calibrated as it is
+  graded. Its report describes judges, never agents: keep it out of
+  `tdb report` and the leaderboard. Labels (`labels.json`) must never
+  reach the judge (a test checks this). After changing the judge prompt,
+  run the pilot set with a live judge and compare with the previous run;
+  tune on `--split dev` and check `--split holdout` once at the end.
 - Do not log API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
   `OPENCODE_API_KEY`) or OAuth tokens; manifests record variable names only.
 

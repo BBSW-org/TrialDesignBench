@@ -1,0 +1,19 @@
+{
+  "description": "Correct answer that calls the fixed sequence a hierarchical, gatekeeping strategy.",
+  "split": "holdout",
+  "reviewers": [],
+  "labels": {
+    "C-003/answer/1": {
+      "expected": "pass",
+      "rationale": "OS first, PFS only after a significant OS test."
+    },
+    "C-003/answer/2": {
+      "expected": "pass",
+      "rationale": "Both tests at the full one-sided 2.5% level."
+    },
+    "C-003/answer/3": {
+      "expected": "pass",
+      "rationale": "Hierarchical and gatekeeper are other names for the fixed sequence. No alpha is split or recycled."
+    }
+  }
+}

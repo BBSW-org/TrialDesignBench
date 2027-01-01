@@ -1,0 +1,42 @@
+{
+  "question": {
+    "id": "C-002",
+    "design_element": "Hypotheses/Endpoints",
+    "design_element_other": "",
+    "question": "In the primary analysis of progression-free survival (PFS), how is a patient handled who starts a new anticancer therapy before documented progression or death? State whether the patient has an event or is censored, and on which date.",
+    "question_type": "extraction_only"
+  },
+  "rubrics": [
+    {
+      "artifact": "output.json",
+      "dimension": "",
+      "criteria": [
+        {
+          "criterion_id": "C-002/answer/1",
+          "criterion": "States that the patient is censored and does not have a PFS event",
+          "importance": "High",
+          "scoring": "Add"
+        },
+        {
+          "criterion_id": "C-002/answer/2",
+          "criterion": "Gives the censoring date as the date of a tumor assessment, the last adequate one up to the new therapy, and not the date the new therapy starts",
+          "importance": "High",
+          "scoring": "Add"
+        },
+        {
+          "criterion_id": "C-002/answer/3",
+          "criterion": "Makes clear that an adequate assessment on the day the new therapy starts is included: the rule is on or before the start date, not strictly before it",
+          "importance": "Medium",
+          "scoring": "Add"
+        },
+        {
+          "criterion_id": "C-002/answer/4",
+          "criterion": "States that starting a new anticancer therapy is counted as a PFS event",
+          "importance": "High",
+          "scoring": "Deduct"
+        }
+      ]
+    }
+  ],
+  "source": "Synthetic, after the same-day case raised in issues #162 and #163. The document rule this rubric assumes: a patient who starts a new anticancer therapy without documented progression or death is censored at the date of the last adequate tumor assessment on or before the start date of the new therapy."
+}

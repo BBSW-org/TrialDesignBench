@@ -1,0 +1,27 @@
+{
+  "description": "Equivalent method: numerical integration over the interim statistic, no bivariate normal routine.",
+  "split": "holdout",
+  "reviewers": [],
+  "labels": {
+    "C-001/inputs-used/1": {
+      "expected": "pass",
+      "rationale": "The answer and the code state all three inputs."
+    },
+    "C-001/method/1": {
+      "expected": "pass",
+      "rationale": "Integrating over the interim statistic is the same calculation, with the right correlation."
+    },
+    "C-001/method/2": {
+      "expected": "pass",
+      "rationale": "The code derives the level from alpha, alpha1, and t1."
+    },
+    "C-001/method/3": {
+      "expected": "pass",
+      "rationale": "The answer neither subtracts the interim level nor assumes independent looks."
+    },
+    "C-001/calculated-value/1": {
+      "expected": "pass",
+      "rationale": "0.02496 is the reference value."
+    }
+  }
+}

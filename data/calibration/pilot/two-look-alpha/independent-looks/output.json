@@ -1,0 +1,17 @@
+{
+  "output": [
+    {
+      "id": "C-001",
+      "design_element": "Interim analyses",
+      "question": "The primary endpoint is tested at one interim analysis and at the final analysis. The overall one-sided type I error rate is 0.025. The interim analysis takes place at an information fraction of 0.75 and uses a nominal one-sided significance level of 0.001. What nominal one-sided significance level at the final analysis keeps the overall type I error rate at 0.025?",
+      "question_type": "derivation_required",
+      "output": {
+        "dimensions": {
+          "inputs_used": "Overall one-sided alpha 0.025; interim analysis at information fraction 0.75 with a nominal one-sided level of 0.001 (all given in the question).",
+          "method": "The probability of no rejection at either analysis must be 1 - 0.025. With the two tests taken as independent, (1 - 0.001) * (1 - a2) = 0.975, so a2 = 1 - 0.975 / 0.999, computed in output.R.",
+          "calculated_value": "0.02402"
+        }
+      }
+    }
+  ]
+}

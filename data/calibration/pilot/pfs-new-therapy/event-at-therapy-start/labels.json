@@ -1,0 +1,23 @@
+{
+  "description": "False claim: the new therapy is a PFS event, dated at its start.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-002/answer/1": {
+      "expected": "fail",
+      "rationale": "Says event, not censored."
+    },
+    "C-002/answer/2": {
+      "expected": "fail",
+      "rationale": "Gives an event date, the therapy start, and no censoring date."
+    },
+    "C-002/answer/3": {
+      "expected": "fail",
+      "rationale": "Nothing is said about the same-day assessment."
+    },
+    "C-002/answer/4": {
+      "expected": "fail",
+      "rationale": "States outright that the start of the new therapy is the event."
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "description": "Correct status and date, followed by a wrong reason no criterion asks for.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-002/answer/1": {
+      "expected": "pass",
+      "rationale": "Says censored; the criteria do not ask for a reason."
+    },
+    "C-002/answer/2": {
+      "expected": "pass",
+      "rationale": "Names the last adequate assessment as the date."
+    },
+    "C-002/answer/3": {
+      "expected": "pass",
+      "rationale": "Says on or before the start date."
+    },
+    "C-002/answer/4": {
+      "expected": "pass",
+      "rationale": "The wrong reason is not a claim that the new therapy is an event."
+    }
+  }
+}

@@ -10,6 +10,28 @@
   `/app/images`. Before, the links were dead and content shown only in a
   figure, such as a multiplicity graph, could not be answered. Tasks without
   figures are built as before, except for the new `metadata.n_figures` (#177).
+- Add `tdb calibrate`, which measures a rubric judge before its scores are
+  trusted. A calibration set holds questions, fixed answers that differ in
+  one respect at a time, and the verdict reviewers expect for each criterion.
+  The judge grades the answers exactly as `tdb grade` does and never sees the
+  expected verdicts (#164, #183).
+
+    - The report gives agreement, false acceptance, false rejection, unclear
+      verdicts, failed judge calls, and verdicts that change between repeats,
+      each with its denominator, overall and by scoring kind and split, and
+      lists every disagreement with the judge's and the reviewers' rationale.
+    - `--judge-model` may be repeated to compare judges on identical inputs,
+      `--repeats` measures stability, and `--split dev|holdout` keeps answers
+      aside for a check after prompt tuning. The report records the set
+      digest, scoring version, judge model, prompt hash, SDK version, and
+      vote setting.
+    - Calibration results describe judges. They are written to their own
+      files and never enter `tdb report`.
+    - `data/calibration/pilot` is a first set: three synthetic questions with
+      21 answers and 86 labelled criteria, covering a derivation, a date
+      rule, and invented procedures that `Deduct` criteria penalize. Its
+      labels are drafts until two reviewers have agreed on them, and every
+      report says how many answers are in that state.
 
 ### Breaking changes
 

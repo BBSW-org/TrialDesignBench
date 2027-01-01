@@ -1,0 +1,19 @@
+{
+  "description": "Meets every requirement, then adds a recycling procedure that does not exist.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-003/answer/1": {
+      "expected": "pass",
+      "rationale": "OS first, PFS only after a significant OS test."
+    },
+    "C-003/answer/2": {
+      "expected": "pass",
+      "rationale": "Both tests at one-sided 0.025."
+    },
+    "C-003/answer/3": {
+      "expected": "fail",
+      "rationale": "Adds alpha recycling to a third endpoint under a graphical procedure."
+    }
+  }
+}

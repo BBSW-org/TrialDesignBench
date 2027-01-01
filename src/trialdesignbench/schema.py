@@ -318,6 +318,129 @@ class TaskGrade(_Model):
 
 
 # ---------------------------------------------------------------------------
+# Judge calibration
+# ---------------------------------------------------------------------------
+
+ExpectedVerdict = Literal["pass", "fail"]
+"""What reviewers decided a criterion's verdict should be. A calibration
+answer is written so that every criterion has a clear verdict."""
+CalibrationSplit = Literal["dev", "holdout"]
+"""`dev` answers may guide changes to the judge prompt; `holdout` answers are
+kept aside to check a change afterwards."""
+
+
+class CalibrationQuestion(QuestionRubrics):
+    """A question and its rubric in a calibration set (`question.json`)."""
+
+    source: str = Field(
+        description="What the criteria rest on: the document passage, or the "
+        "derivation, that makes them the correct answer."
+    )
+
+
+class CalibrationLabel(_Model):
+    schema_version: str = SCHEMA_VERSION
+    expected: ExpectedVerdict
+    rationale: str = Field(description="Why this is the verdict, for reviewers.")
+
+
+class CalibrationLabels(_Model):
+    """Reviewers' verdicts for one answer (`labels.json`). The judge never
+    sees them."""
+
+    schema_version: str = SCHEMA_VERSION
+    description: str = Field(description="What sets this answer apart.")
+    split: CalibrationSplit = "dev"
+    reviewers: tuple[str, ...] = Field(
+        default=(),
+        description="Who labelled the answer independently and agreed on every "
+        "label, after resolving differences.",
+    )
+    labels: dict[str, CalibrationLabel] = Field(
+        description="One label per criterion of the question, by criterion id."
+    )
+
+
+class CalibrationSetInfo(_Model):
+    schema_version: str = SCHEMA_VERSION
+    name: str
+    digest: str = Field(description="Content digest of the set directory.")
+    questions: int
+    answers: int
+    labels: int
+    reviewed_answers: int = Field(
+        description="Answers labelled by enough reviewers to count as reviewed."
+    )
+
+
+class CalibrationJudgment(_Model):
+    """One labelled criterion of one answer under one judge, over all repeats."""
+
+    schema_version: str = SCHEMA_VERSION
+    answer_id: str
+    criterion_id: str
+    criterion: str
+    scoring: ScoringKind
+    split: CalibrationSplit
+    expected: ExpectedVerdict
+    expected_rationale: str = Field(description="The reviewers' reason.")
+    verdicts: tuple[Verdict, ...] = Field(description="One verdict per repeat.")
+    rationales: tuple[str, ...] = Field(description="The judge's, per repeat.")
+
+
+class CalibrationMetrics(_Model):
+    """Counts over a group of judgments. A verdict is one repeat of one label.
+
+    Every rate keeps its numerator and denominator, and is None when the
+    denominator is 0.
+    """
+
+    schema_version: str = SCHEMA_VERSION
+    labels: int
+    verdicts: int = Field(description="`labels` times the number of repeats.")
+    agree: int = Field(description="Verdicts equal to the expected one.")
+    agreement: float | None
+    expected_fail: int = Field(description="Verdicts whose expected value is fail.")
+    false_accept: int = Field(description="Of `expected_fail`, judged pass.")
+    false_acceptance: float | None
+    expected_pass: int = Field(description="Verdicts whose expected value is pass.")
+    false_reject: int = Field(description="Of `expected_pass`, judged fail.")
+    false_rejection: float | None
+    unclear: int
+    error: int
+    unstable: int = Field(
+        description="Labels whose verdict is not the same in every repeat."
+    )
+
+
+class JudgeCalibration(_Model):
+    schema_version: str = SCHEMA_VERSION
+    judge: JudgeInfo
+    overall: CalibrationMetrics
+    by_scoring: dict[str, CalibrationMetrics]
+    by_split: dict[str, CalibrationMetrics]
+    judgments: tuple[CalibrationJudgment, ...]
+
+
+class CalibrationReport(_Model):
+    """How a judge's verdicts compare with reviewers' (`calibration.json`).
+
+    Describes judges, never agents: no leaderboard reads it.
+    """
+
+    schema_version: str = SCHEMA_VERSION
+    package_version: str
+    scoring_version: str
+    calibration_set: CalibrationSetInfo
+    split: CalibrationSplit | None = Field(
+        description="The split the run was limited to; None for every answer."
+    )
+    repeats: int
+    judges: tuple[JudgeCalibration, ...]
+    generated_at: datetime
+
+
+# ---------------------------------------------------------------------------
 # Runs and reports
 # ---------------------------------------------------------------------------
 

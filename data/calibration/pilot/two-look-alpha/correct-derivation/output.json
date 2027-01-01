@@ -1,0 +1,17 @@
+{
+  "output": [
+    {
+      "id": "C-001",
+      "design_element": "Interim analyses",
+      "question": "The primary endpoint is tested at one interim analysis and at the final analysis. The overall one-sided type I error rate is 0.025. The interim analysis takes place at an information fraction of 0.75 and uses a nominal one-sided significance level of 0.001. What nominal one-sided significance level at the final analysis keeps the overall type I error rate at 0.025?",
+      "question_type": "derivation_required",
+      "output": {
+        "dimensions": {
+          "inputs_used": "Overall one-sided alpha 0.025; interim analysis at information fraction 0.75 with a nominal one-sided level of 0.001 (all given in the question).",
+          "method": "Under the null hypothesis the interim and final Z statistics are bivariate normal with correlation sqrt(0.75) = 0.8660. The interim boundary is qnorm(1 - 0.001) = 3.0902. The final boundary c2 solves P(Z1 >= 3.0902 or Z2 >= c2) = 0.025, evaluated with mvtnorm::pmvnorm and uniroot in output.R. The final nominal level is 1 - pnorm(c2).",
+          "calculated_value": "0.02496 (final boundary z = 1.9606)"
+        }
+      }
+    }
+  ]
+}

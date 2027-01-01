@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from trialdesignbench.cli import build, dataset, env, grade, report, run
+from trialdesignbench.cli import build, calibrate, dataset, env, grade, report, run
 from trialdesignbench.provenance import package_version
 
 app = typer.Typer(
@@ -38,6 +38,7 @@ app.add_typer(dataset.app, name="dataset")
 app.add_typer(env.app, name="env")
 app.command("build")(build.build)
 app.command("grade")(grade.grade)
+app.command("calibrate")(calibrate.calibrate)
 app.command("run")(run.run)
 app.command("regrade")(run.regrade)
 app.command("report")(report.report)

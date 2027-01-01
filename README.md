@@ -105,6 +105,16 @@ uv run tdb grade \
 	--trajectory path/to/trajectory.json
 ```
 
+Measure a judge against reviewers' verdicts before trusting its scores:
+
+```bash
+uv run tdb calibrate \
+	data/calibration/pilot \
+	--judge-model anthropic/claude-opus-5-5 \
+	--repeats 3 \
+	--out tmp/calibration
+```
+
 See the [documentation](https://bbsw-org.github.io/TrialDesignBench/) for the
 dataset format, supported agents and their credentials, the judge, environment
 and network policy, grading rules, and reproducibility guarantees.
