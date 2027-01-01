@@ -508,7 +508,7 @@ def test_cli_calibrate_exits_3_when_a_judge_call_fails(
             "calibrate",
             str(PILOT_SET),
             "--judge-model",
-            "anthropic/claude-opus-5-5",
+            "anthropic/claude-opus-5-6",
             "--split",
             "holdout",
             "--out",

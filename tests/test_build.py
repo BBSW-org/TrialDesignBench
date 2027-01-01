@@ -308,8 +308,8 @@ def test_judge_verifier_env_and_host(
 @pytest.mark.parametrize(
     ("judge_model", "match"),
     [
-        ("claude-opus-5-5", "must be <provider>/<model>"),
-        ("google/gemini-3.8-flash", "no judge for provider 'google'"),
+        ("claude-opus-5-6", "must be <provider>/<model>"),
+        ("google/gemini-4-neon", "no judge for provider 'google'"),
     ],
 )
 def test_judge_model_without_a_judge_is_refused(

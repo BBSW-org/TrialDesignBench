@@ -82,16 +82,20 @@ def test_extraction_message_omits_r_code(rubrics: RubricSet) -> None:
     ("model", "temperature"),
     [
         ("claude-fable-5-1", None),
+        ("claude-fable-5-2", None),
         ("claude-mythos-5-1", None),
+        ("claude-mythos-5-2", None),
         ("claude-opus-4-6", None),
         ("claude-opus-4-7", None),
         ("claude-opus-4-8", None),
         ("claude-opus-5", None),
         ("claude-opus-5-5", None),
+        ("claude-opus-5-6", None),
         ("claude-opus-future", None),
         ("claude-sonnet-4-6", None),
         ("claude-sonnet-5", None),
         ("claude-sonnet-5-5", None),
+        ("claude-sonnet-5-6", None),
         ("claude-sonnet-future", None),
         ("claude-haiku-4-5", None),
         ("claude-haiku-4-5-20251001", None),
@@ -149,11 +153,11 @@ def test_live_judge_default_model(rubrics: RubricSet, cls: type[ApiJudge]) -> No
     assert out.exchanges[-1]["response"]["usage"]
 
 
-@pytest.mark.parametrize("model", ["opencode-go/kimi-k3", "opencode-go/grok-4.7"])
+@pytest.mark.parametrize("model", ["opencode-go/kimi-k3.1-pro", "opencode-go/grok-4.7"])
 def test_live_opencode_go_judge(rubrics: RubricSet, model: str) -> None:
-    """A model whose native API is Chat Completions (kimi-k3) and one whose
-    native API is the Responses API (grok-4.7): the gateway serves both over
-    Chat Completions, so the judge never has to switch."""
+    """A model whose native API is Chat Completions (kimi-k3.1-pro) and one
+    whose native API is the Responses API (grok-4.7): the gateway serves both
+    over Chat Completions, so the judge never has to switch."""
     _live("opencode-go")
     q = rubrics.questions[0]
     judge = OpencodeGoJudge(model)
@@ -259,39 +263,39 @@ def test_judge_backend_from_model(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     # Every judge model carries its provider; nothing is inferred from the id.
     with pytest.raises(ValueError, match="must be <provider>/<model>"):
-        judge_backend("claude-opus-5-5")
+        judge_backend("claude-opus-5-6")
     with pytest.raises(ValueError, match="must be <provider>/<model>"):
         judge_backend("openai/")
     with pytest.raises(ValueError, match="no judge for provider 'google'"):
-        judge_backend("google/gemini-3.8-flash")
+        judge_backend("google/gemini-4-neon")
     # Each judge accepts only its own provider's models.
     with pytest.raises(ValueError, match="not a model of the anthropic judge"):
         AnthropicJudge("opencode-go/x")
     with pytest.raises(ValueError, match="not a model of the opencode-go judge"):
-        OpencodeGoJudge("anthropic/claude-opus-5-5")
+        OpencodeGoJudge("anthropic/claude-opus-5-6")
     with pytest.raises(ValueError, match="not a model of the openai judge"):
         OpenaiJudge("xai/grok-4.7")
     with pytest.raises(ValueError, match="not a model of the xai judge"):
-        XaiJudge("openai/gpt-6-astra")
+        XaiJudge("openai/gpt-6.3-astra")
 
     monkeypatch.delenv("TDB_JUDGE_MODEL", raising=False)
     assert isinstance(make_judge(), AnthropicJudge)
-    assert make_judge().model == DEFAULT_JUDGE_MODEL == "anthropic/claude-opus-5-5"
+    assert make_judge().model == DEFAULT_JUDGE_MODEL == "anthropic/claude-opus-5-6"
     for cls in API_JUDGES:
         judge = make_judge(backend=cls.backend.name, votes=3)
         assert isinstance(judge, cls)
         assert judge.model == cls.backend.default_model
         assert judge.votes == 3
         assert make_judge(cls.backend.default_model).model == judge.model
-    monkeypatch.setenv("TDB_JUDGE_MODEL", "opencode-go/kimi-k3")
-    assert make_judge().model == "opencode-go/kimi-k3"
-    assert make_judge(backend="opencode-go").model == "opencode-go/kimi-k3"
+    monkeypatch.setenv("TDB_JUDGE_MODEL", "opencode-go/kimi-k3.1-pro")
+    assert make_judge().model == "opencode-go/kimi-k3.1-pro"
+    assert make_judge(backend="opencode-go").model == "opencode-go/kimi-k3.1-pro"
     with pytest.raises(ValueError, match="not a model of the anthropic judge"):
         make_judge(backend="anthropic")
     with pytest.raises(ValueError, match="unknown judge backend"):
         make_judge(backend="google")
     with pytest.raises(ValueError, match="must be <provider>/<model>"):
-        make_judge("claude-opus-5-5")
+        make_judge("claude-opus-5-6")
 
 
 def _results_text(ids: list[str], verdict: str = "pass") -> str:
@@ -313,7 +317,7 @@ def _results_text(ids: list[str], verdict: str = "pass") -> str:
 def _chat_payload(text: str, finish_reason: str = "stop") -> dict[str, Any]:
     return {
         "id": "chatcmpl-test",
-        "model": "kimi-k3",
+        "model": "kimi-k3.1-pro",
         "choices": [
             {
                 "index": 0,
@@ -389,7 +393,7 @@ def gateway(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], FakeGateway]
 
 def _go_judge(**kw: Any) -> OpencodeGoJudge:
     kw.setdefault("sleep", lambda seconds: None)
-    return OpencodeGoJudge("opencode-go/kimi-k3", **kw)
+    return OpencodeGoJudge("opencode-go/kimi-k3.1-pro", **kw)
 
 
 def test_opencode_go_chat_completions(
@@ -405,13 +409,13 @@ def test_opencode_go_chat_completions(
     assert all(r.votes == ("pass",) for r in out.results)
     assert all(r.raw_response_ref == f"judge/{q.question.id}.json" for r in out.results)
     info = judge.info()
-    assert (info.name, info.model) == ("opencode-go", "opencode-go/kimi-k3")
+    assert (info.name, info.model) == ("opencode-go", "opencode-go/kimi-k3.1-pro")
     assert info.prompt_sha256 == judge_prompt_sha256()
     assert info.sdk_version is None and info.temperature is None
 
     (path, body, headers) = fake.requests[0]
     assert path == "/chat/completions"
-    assert body["model"] == "kimi-k3"  # prefix stripped for the API
+    assert body["model"] == "kimi-k3.1-pro"  # prefix stripped for the API
     assert body["messages"][0]["role"] == "system"
     assert q.question.question in body["messages"][1]["content"]
     assert body["response_format"]["type"] == "json_schema"
@@ -420,7 +424,7 @@ def test_opencode_go_chat_completions(
     assert headers["x-opencode-session"] == "s1"
     assert headers["user-agent"].startswith("trialdesignbench/")
     # The log holds the protocol-independent request and the wire response.
-    assert out.exchanges[0]["request"]["model"] == "kimi-k3"
+    assert out.exchanges[0]["request"]["model"] == "kimi-k3.1-pro"
     assert out.exchanges[1]["response"]["protocol"] == "chat"
     assert out.exchanges[1]["response"]["output_text"] == _results_text(ids)
 
@@ -537,7 +541,7 @@ def test_opencode_go_missing_key(
 
 
 @pytest.mark.parametrize(
-    "model", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    "model", ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
 )
 def test_anthropic_judge_votes_with_stub_client(rubrics: RubricSet, model: str) -> None:
     pytest.importorskip("anthropic")
@@ -663,7 +667,7 @@ def test_openai_judge_responses_api(rubrics: RubricSet) -> None:
             _OpenaiResponse(_responses_payload(_results_text(ids))),
         ]
     )
-    judge = OpenaiJudge("openai/gpt-6-astra", client=client, sleep=lambda s: None)
+    judge = OpenaiJudge("openai/gpt-6.3-astra", client=client, sleep=lambda s: None)
     out = judge.judge(q.question, q.criteria(), JudgeArtifacts({}, None))
     assert [r.verdict for r in out.results] == ["pass"] * len(ids)
     assert all(r.rationale == "matches" and r.evidence == "quoted" for r in out.results)
@@ -674,7 +678,7 @@ def test_openai_judge_responses_api(rubrics: RubricSet) -> None:
     assert out.exchanges[3]["response"]["request_id"] == "req-test"
 
     request = client.requests[0]
-    assert request["model"] == "gpt-6-astra"  # prefix stripped for the API
+    assert request["model"] == "gpt-6.3-astra"  # prefix stripped for the API
     assert request["instructions"] == JUDGE_SYSTEM_PROMPT
     assert q.question.question in request["input"]
     assert request["store"] is False
@@ -689,7 +693,7 @@ def test_openai_judge_responses_api(rubrics: RubricSet) -> None:
     )
     assert "temperature" not in request
     info = judge.info()
-    assert (info.name, info.model) == ("openai", "openai/gpt-6-astra")
+    assert (info.name, info.model) == ("openai", "openai/gpt-6.3-astra")
     assert info.sdk_version == version("openai")
     assert info.temperature is None
 

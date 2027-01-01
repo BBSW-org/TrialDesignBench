@@ -86,7 +86,7 @@ export ANTHROPIC_API_KEY=...
 uv run tdb run \
 	--tasks tmp/tasks \
 	--agent claude-code \
-	--model anthropic/claude-opus-5-5 \
+	--model anthropic/claude-opus-5-6 \
 	--effort high \
 	--n-attempts 3 \
 	--canary
@@ -110,7 +110,7 @@ Measure a judge against reviewers' verdicts before trusting its scores:
 ```bash
 uv run tdb calibrate \
 	data/calibration/pilot \
-	--judge-model anthropic/claude-opus-5-5 \
+	--judge-model anthropic/claude-opus-5-6 \
 	--repeats 3 \
 	--out tmp/calibration
 ```

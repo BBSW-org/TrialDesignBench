@@ -28,8 +28,8 @@ the extras, and this page in sync.
 
 | Judge | Class | Default model | API | SDK (extra) | Key | Host |
 | --- | --- | --- | --- | --- | --- | --- |
-| `anthropic` | `AnthropicJudge` | `anthropic/claude-opus-5-5` | Messages API | `anthropic` (`judge-anthropic`) | `ANTHROPIC_API_KEY` | `api.anthropic.com` |
-| `openai` | `OpenaiJudge` | `openai/gpt-6-astra` | Responses API | `openai` (`judge-openai`) | `OPENAI_API_KEY` | `api.openai.com` |
+| `anthropic` | `AnthropicJudge` | `anthropic/claude-opus-5-6` | Messages API | `anthropic` (`judge-anthropic`) | `ANTHROPIC_API_KEY` | `api.anthropic.com` |
+| `openai` | `OpenaiJudge` | `openai/gpt-6.3-astra` | Responses API | `openai` (`judge-openai`) | `OPENAI_API_KEY` | `api.openai.com` |
 | `xai` | `XaiJudge` | `xai/grok-4.7` | gRPC chat API | `xai-sdk` (`judge-xai`) | `XAI_API_KEY` | `api.x.ai` |
 | `opencode-go` | `OpencodeGoJudge` | `opencode-go/grok-4.7` | OpenAI-compatible gateway | none (standard library) | `OPENCODE_API_KEY` | `opencode.ai` |
 
@@ -46,7 +46,7 @@ trial's reward.
 | Setting | Default | Inside Harbor (`tdb run`, `tdb regrade`) | Standalone (`tdb grade`) |
 | --- | --- | --- | --- |
 | Judge | the provider of the judge model (`anthropic`) | the provider of the built judge model | `--judge anthropic\|openai\|xai\|opencode-go\|fake` (default: the provider of the model) |
-| Model | `anthropic/claude-opus-5-5` | fixed per task at build time: `tdb build --judge-model <provider>/<model>` writes `TDB_JUDGE_MODEL` into `[verifier.env]` | `--judge-model <provider>/<model>`, else `TDB_JUDGE_MODEL`, else the judge's default |
+| Model | `anthropic/claude-opus-5-6` | fixed per task at build time: `tdb build --judge-model <provider>/<model>` writes `TDB_JUDGE_MODEL` into `[verifier.env]` | `--judge-model <provider>/<model>`, else `TDB_JUDGE_MODEL`, else the judge's default |
 | Votes | 1 | 1 | `--judge-votes K` (majority of K calls; ties are `unclear`) |
 
 The judge model is always `<provider>/<model>`. A model id without a
@@ -110,12 +110,13 @@ agents are blocked.
 
 !!! warning "OpenCode Go models that train on request data"
 
-    Some OpenCode Go models, for example `muse-spark-1.3-contributor`,
+    Some OpenCode Go models, for example `beam-contributor`,
     train on request data. The gateway refuses them with HTTP 400
     (`This Go model trains on request data`) unless the workspace's privacy
     settings allow such endpoints. The judge sends the hidden rubrics,
     so leave that setting off and use a model the gateway serves without it;
-    the default `opencode-go/grok-4.7` and `opencode-go/kimi-k3` are such models.
+    the default `opencode-go/grok-4.7` and `opencode-go/kimi-k3.1-pro` are
+    such models.
     A refused model marks every criterion of the question `error`, which zeroes
     the trial, so a wrong choice fails loudly rather than leaking rubrics.
 
@@ -153,7 +154,7 @@ uv run tdb grade \
 	--rubrics "tmp/dataset/<task_id>/rubrics.json" \
 	--out "graded/<task_id>" \
 	--trajectory path/to/trajectory.json \
-	--judge-model anthropic/claude-opus-5-5 \
+	--judge-model anthropic/claude-opus-5-6 \
 	--judge-votes 3
 ```
 

@@ -24,8 +24,8 @@ def test_registry_is_consistent() -> None:
 
 
 def test_split_model() -> None:
-    assert split_model("anthropic/claude-opus-5-5") == ("anthropic", "claude-opus-5-5")
+    assert split_model("anthropic/claude-opus-5-6") == ("anthropic", "claude-opus-5-6")
     assert split_model("opencode-go/org/model") == ("opencode-go", "org/model")
-    for bad in ("claude-opus-5-5", "openai/", "/gpt", ""):
+    for bad in ("claude-opus-5-6", "openai/", "/gpt", ""):
         with pytest.raises(ValueError, match="must be <provider>/<model>"):
             split_model(bad)
