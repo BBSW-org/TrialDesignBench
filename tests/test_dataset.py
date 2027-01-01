@@ -152,6 +152,26 @@ def test_unknown_scoring_kind_is_rejected_at_import(
         import_intake([path], tmp_path / "out")
 
 
+def test_question_without_a_requirement_is_rejected_at_import(tmp_path: Path) -> None:
+    # Penalties alone leave nothing to earn: the question could not be scored
+    # and its criteria would never be judged.
+    bad = json.loads(FIXTURE_INTAKE.read_text())
+    prompt = bad["comparison"]["prompts"][0]
+    for rubric in prompt["rubrics"]:
+        for criterion in rubric["criteria"]:
+            criterion["scoring"] = "Deduct"
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps(bad))
+    with pytest.raises(
+        DatasetError, match=r"prompts\[0\]: question P-001 has no `Add`"
+    ):
+        import_intake([path], tmp_path / "out")
+    prompt["rubrics"] = []
+    path.write_text(json.dumps(bad))
+    with pytest.raises(DatasetError, match="has no `Add` criteria"):
+        import_intake([path], tmp_path / "out2")
+
+
 def test_deduct_criteria_are_imported_as_penalties(tmp_path: Path) -> None:
     import_intake([DEDUCT_INTAKE], tmp_path / "kd")
     _, ((_, rubrics),) = load_dataset(tmp_path / "kd")

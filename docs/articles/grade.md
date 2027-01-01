@@ -89,7 +89,8 @@ are covered in [Judge](judge.md). Transient errors (rate limits,
 5xx, truncated or malformed responses) are retried with backoff. After the
 retries, every criterion of that question is marked `error`. `--judge-votes K`
 repeats the call K times and takes the majority; ties are `unclear` and any
-error vote is `error`.
+error vote is `error`. A tie moves no score: a tied requirement earns nothing
+and a tied penalty costs nothing.
 
 The judge prompt enforces the closed-book rule: an answer that relies on a
 source outside the provided document fails the requirements it supports.
@@ -107,14 +108,18 @@ source outside the provided document fails the requirements it supports.
 - `unclear` earns no credit and costs no penalty. `error` does the same and
   also zeroes the reward (see [Fail loudly](#fail-loudly)).
 - Task `rubric_score` = mean of question scores. A question without
-  requirements has nothing to earn: it is unscorable, left out of the mean,
-  and reported as a warning (`tdb dataset check` rejects such a question).
+  requirements has nothing to earn: it is unscorable, not judged, left out
+  of the mean, and reported as a warning. `tdb dataset import` rejects such
+  a question, so this happens only with rubrics written by hand.
 - Task `rubric_penalty` = mean over questions of the score lost to penalties,
   `earned` / `possible` minus the question score. `rubric_score` +
   `rubric_penalty` is what the answers would score with no penalty applied.
-- Breakdowns: per rubric dimension (the same rule on the criteria of that
-  dimension pooled over questions; extraction questions under `extraction`),
-  per design element, and per question type.
+- Breakdowns: per rubric dimension, per design element, and per question
+  type. For a dimension, each question's criteria of that dimension are
+  scored by the rule above, and the results are pooled over questions by
+  weight (extraction questions under `extraction`). A penalty counts in the
+  dimension of its rubric; where its question has no requirement in that
+  dimension, it lowers the question score only.
 - Reward `score` = `rubric_score` if every blocking check passed and no
   criterion errored, else 0.
 
@@ -131,7 +136,7 @@ Three properties of the rule are deliberate:
   an invented procedure to a correct one scores the same as the correct
   answer, and listing every plausible alternative is the best strategy.
 - **A question score is never negative.** Errors in one question do not cancel
-  credit earned in another.
+  credit earned in another, in the rubric score or in a dimension.
 
 ## Outputs
 

@@ -156,10 +156,37 @@ def test_penalties_in_task_score_and_dimensions() -> None:
     assert dimension_means([q3]) == {"Method": 1.0}
 
 
+def test_penalty_stays_in_its_question_in_the_dimension_breakdown() -> None:
+    # q1 earns 1 and is charged 3 in Method: its score and its share of the
+    # dimension are 0, and q2's credit in the same dimension is untouched.
+    q1 = qgrade(
+        [cr("pass", "Low", dimension="Method"), deduct("fail", dimension="Method")]
+    )
+    q2 = qgrade([cr("pass", dimension="Method")])
+    assert task_rubric_score([q1, q2]) == 0.5
+    assert dimension_means([q1, q2]) == {"Method": pytest.approx(3 / 4)}
+    # Without penalties the breakdown is the pooled pass fraction.
+    q3 = qgrade([cr("fail", "Low", dimension="Method")])
+    assert dimension_means([q2, q3]) == {"Method": pytest.approx(3 / 4)}
+
+
 def test_penalty_lost_is_capped_by_the_credit_earned() -> None:
     q = qgrade([cr("pass", "Low"), cr("fail"), deduct("fail")])
     assert task_rubric_score([q]) == 0.0
     assert task_rubric_penalty([q]) == pytest.approx(1 / 4)
+
+
+def test_tied_votes_move_no_score() -> None:
+    tie = majority_verdict(["fail", "pass"])
+    assert tie == "unclear"
+    # A tied requirement earns nothing and a tied penalty costs nothing.
+    assert score_question([cr("pass"), cr(tie)]).score == 0.5
+    assert score_question([cr("pass"), deduct(tie)]).score == 1.0
+    # A majority that the answer commits the error is charged.
+    charged = majority_verdict(["fail", "pass", "fail"])
+    assert score_question([cr("pass"), deduct(charged)]).score == 0.0
+    # A failed vote is an error for a penalty as for a requirement.
+    assert majority_verdict(["pass", "error", "pass"]) == "error"
 
 
 def test_majority_vote() -> None:

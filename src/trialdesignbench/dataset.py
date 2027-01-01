@@ -213,6 +213,11 @@ def convert_prompts(
                     criteria=tuple(criteria),
                 )
             )
+        if not any(c.scoring == CREDIT for r in rubrics for c in r.criteria):
+            raise DatasetError(
+                f"{where}: question {qid} has no `{CREDIT}` criteria; without a "
+                "requirement it has nothing to earn and cannot be scored"
+            )
         questions.append(question)
         graded.append(QuestionRubrics(question=question, rubrics=tuple(rubrics)))
     return tuple(questions), tuple(graded)

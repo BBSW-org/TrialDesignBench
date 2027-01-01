@@ -89,9 +89,10 @@ A criterion's `scoring` value is one of two kinds:
 | `Add` | requirement | something a correct answer contains | its weight is earned when the answer satisfies it |
 | `Deduct` | penalty | a specific error, such as a false claim or a wrong method | its weight is taken off when the answer commits it |
 
-Any other value fails the import, so no criterion is ever left out of a
-score. Every question needs at least one `Add` criterion. The scoring rules
-are in [Grade](grade.md#scoring-scoring_version-2).
+The import fails on any other value, and on a question without an `Add`
+criterion: penalties alone leave nothing to earn, so the question could not
+be scored. A dataset therefore holds no criterion that a score ignores. The
+scoring rules are in [Grade](grade.md#scoring-scoring_version-2).
 
 A `Deduct` criterion works when it:
 

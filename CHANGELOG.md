@@ -61,7 +61,8 @@
       failed penalties) / weight of requirements. A penalty can only lower
       a score, `unclear` changes nothing, and a question score is never
       negative. An unanswered question fails its requirements and is not
-      charged its penalties.
+      charged its penalties. The breakdown by rubric dimension applies the
+      same rule to each question's criteria of a dimension.
     - `grade.json` has the new `rubric_penalty` (rubric score lost to
       penalties) and `questions[].penalty_weight`, and no
       `questions[].excluded_criteria`. `tdb grade` and `tdb report` show the
@@ -69,8 +70,9 @@
       `schema_version` is `"2"`.
     - `tdb dataset import` fails on a `scoring` value other than `Add` or
       `Deduct`, where it used to import the criterion and leave it out of
-      every score. The Dataset article says how to write a `Deduct`
-      criterion.
+      every score, and on a question without an `Add` criterion, which only
+      `tdb dataset check` used to report. The Dataset article says how to
+      write a `Deduct` criterion.
 - `tdb report` stops with an error on a grade of another scoring version
   where it used to report it under the current one, and a trial without a
   readable `grade.json` is an errored trial where it used to take its score

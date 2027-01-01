@@ -120,21 +120,32 @@ def task_rubric_penalty(questions: Sequence[QuestionGrade]) -> float | None:
 def dimension_means(
     questions: Sequence[QuestionGrade], config: ScoringConfig | None = None
 ) -> dict[str, float]:
-    """Question scoring applied per rubric dimension, pooled across questions.
+    """Score per rubric dimension, pooled across questions by weight.
 
-    A penalty is charged to the dimension of the rubric that holds the
-    `Deduct` criterion. Extraction questions have no dimension; they are
-    pooled under `extraction`. A dimension without `Add` criteria is omitted.
+    Each question's criteria of a dimension are scored as a question is:
+    credit minus penalties, not below 0. The dimension's score is the sum of
+    those over the sum of the `Add` weights. As in a question score, a
+    penalty never reaches past its own question, and it counts in the
+    dimension of the rubric that holds the `Deduct` criterion.
+
+    Extraction questions have no dimension; they are pooled under
+    `extraction`. A dimension without `Add` criteria is omitted.
     """
     config = config or ScoringConfig()
-    pooled: dict[str, list[CriterionResult]] = {}
+    net: dict[str, float] = {}
+    possible: dict[str, float] = {}
     for q in questions:
         if q.status == "unscorable":
             continue
+        by_dimension: dict[str, list[CriterionResult]] = {}
         for r in q.criteria:
-            pooled.setdefault(r.dimension or "extraction", []).append(r)
-    scores = {k: score_question(v, config).score for k, v in sorted(pooled.items())}
-    return {k: s for k, s in scores.items() if s is not None}
+            by_dimension.setdefault(r.dimension or "extraction", []).append(r)
+        for key, results in by_dimension.items():
+            s = score_question(results, config)
+            if s.possible:
+                net[key] = net.get(key, 0.0) + max(0.0, s.earned - s.penalty)
+                possible[key] = possible.get(key, 0.0) + s.possible
+    return {k: net[k] / possible[k] for k in sorted(possible)}
 
 
 def group_means(questions: Sequence[QuestionGrade], attr: str) -> dict[str, float]:
@@ -148,7 +159,11 @@ def group_means(questions: Sequence[QuestionGrade], attr: str) -> dict[str, floa
 
 
 def majority_verdict(votes: Sequence[Verdict]) -> Verdict:
-    """Majority across judge votes. Any `error` vote, or a tie, is not a pass."""
+    """Majority across judge votes.
+
+    Any `error` vote is an `error`. A tie is `unclear`, which moves no score:
+    a tied requirement earns nothing and a tied penalty costs nothing.
+    """
     if not votes:
         return "error"
     if "error" in votes:

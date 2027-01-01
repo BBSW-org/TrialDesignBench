@@ -142,8 +142,9 @@ src/trialdesignbench/
   values. A verdict is stored from the answer's side for both kinds (`pass`
   is good for the answer, `fail` is bad), so the judge prompt is the only
   place where a penalty reads differently and nothing after the judge
-  inverts a verdict. Every criterion is judged and scored: an unknown kind
-  fails the import instead of being left out of a score.
+  inverts a verdict. Every criterion of a dataset is judged and scored: an
+  unknown kind, or a question without an `Add` criterion, fails the import
+  instead of being left out of a score.
 - Judges follow one naming rule, documented in the `judge.py` docstring and
   `docs/articles/judge.md`: everything is named after the provider in
   `providers.PROVIDERS`. Judge models are `<provider>/<model>`, the backend
