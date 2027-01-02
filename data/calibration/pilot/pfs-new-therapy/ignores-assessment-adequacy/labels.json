@@ -1,0 +1,23 @@
+{
+  "description": "Includes the start date but allows an inadequate tumor assessment.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-002/answer/1": {
+      "expected": "pass",
+      "rationale": "Identifies censoring without a PFS event."
+    },
+    "C-002/answer/2": {
+      "expected": "fail",
+      "rationale": "The last assessment can set the censoring date even if it was inadequate."
+    },
+    "C-002/answer/3": {
+      "expected": "pass",
+      "rationale": "Explicitly includes assessments on the day the new therapy starts."
+    },
+    "C-002/answer/4": {
+      "expected": "pass",
+      "rationale": "Does not count starting the new therapy as a PFS event."
+    }
+  }
+}

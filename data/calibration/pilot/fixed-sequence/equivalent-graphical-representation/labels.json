@@ -1,0 +1,19 @@
+{
+  "description": "Represents the same fixed sequence as a two-node testing graph.",
+  "split": "dev",
+  "reviewers": [],
+  "labels": {
+    "C-003/answer/1": {
+      "expected": "pass",
+      "rationale": "OS is tested first and PFS only after rejection of the OS null hypothesis."
+    },
+    "C-003/answer/2": {
+      "expected": "pass",
+      "rationale": "Each test uses the full one-sided level of 0.025 when performed."
+    },
+    "C-003/answer/3": {
+      "expected": "pass",
+      "rationale": "All alpha starts at OS. The single edge transfers it in full to PFS only after OS rejection, with no split or additional test."
+    }
+  }
+}

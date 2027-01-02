@@ -19,13 +19,13 @@
         },
         {
           "criterion_id": "C-002/answer/2",
-          "criterion": "Gives the censoring date as the date of a tumor assessment, the last adequate one up to the new therapy, and not the date the new therapy starts",
+          "criterion": "Bases the censoring date on the last adequate tumor assessment up to the start of the new anticancer therapy. For this requirement, accept both 'strictly before' and 'on or before' the start date",
           "importance": "High",
           "scoring": "Add"
         },
         {
           "criterion_id": "C-002/answer/3",
-          "criterion": "Makes clear that an adequate assessment on the day the new therapy starts is included: the rule is on or before the start date, not strictly before it",
+          "criterion": "Makes clear that the assessment window includes the day the new anticancer therapy starts, so an adequate tumor assessment on that day is eligible",
           "importance": "Medium",
           "scoring": "Add"
         },
