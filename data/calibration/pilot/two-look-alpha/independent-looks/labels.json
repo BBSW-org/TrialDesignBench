@@ -13,7 +13,7 @@
     },
     "C-001/method/2": {
       "expected": "pass",
-      "rationale": "The code derives the level from alpha, alpha1, and t1."
+      "rationale": "The code computes the final level from alpha and alpha1. It prints t1 but does not use it in the calculation because it assumes independent looks."
     },
     "C-001/method/3": {
       "expected": "fail",

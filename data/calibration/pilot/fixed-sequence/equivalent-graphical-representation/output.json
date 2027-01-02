@@ -1,0 +1,13 @@
+{
+  "output": [
+    {
+      "id": "C-003",
+      "design_element": "Multiplicity control",
+      "question": "Which hypotheses are formally tested, in what order, and how is the overall type I error rate controlled?",
+      "question_type": "extraction_only",
+      "output": {
+        "extracted_value": "OS and PFS are formally tested using a fixed-sequence procedure. OS is tested first at the full one-sided significance level of 0.025. PFS is tested at the same one-sided level only if the OS null hypothesis is rejected.\n\nEquivalently, this procedure can be represented by a two-node testing graph with initial alpha allocations of 0.025 to OS and 0 to PFS, and a transition weight of 1 from OS to PFS. If the OS null hypothesis is not rejected, formal testing stops."
+      }
+    }
+  ]
+}

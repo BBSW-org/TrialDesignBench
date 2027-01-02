@@ -317,7 +317,9 @@ def test_judge_failure_is_counted_not_hidden(
     assert md.count("no credentials") == len(answers)
 
 
-def test_error_on_one_criterion_is_a_failed_call() -> None:
+def test_error_on_one_criterion_is_a_failed_call(
+    answers: list[CalibrationAnswer],
+) -> None:
     # A judge that loses a single criterion must not read as a clean report.
     lost = "C-003/answer/3"
     run = calibrate_judges(
@@ -325,8 +327,9 @@ def test_error_on_one_criterion_is_a_failed_call() -> None:
     )
     c = run.report.judges[0]
     failed = failed_calls(c)
-    assert c.overall.error == len(failed) == 6
-    assert all(answer.startswith("fixed-sequence/") for answer, _, _ in failed)
+    affected = {a.id for a in answers if lost in a.labels.labels}
+    assert c.overall.error == len(failed) == len(affected) > 0
+    assert {answer for answer, _, _ in failed} == affected
     md = render_markdown(run.report)
     assert "### Failed judge calls" in md
     assert "No disagreement with the reviewers." not in md

@@ -25,7 +25,7 @@
         },
         {
           "criterion_id": "C-003/answer/3",
-          "criterion": "Describes an alpha split between the endpoints, alpha recycling, or a graphical testing procedure",
+          "criterion": "Splits alpha between OS and PFS, adds another formal hypothesis, or specifies an alpha transfer other than passing the full level to the second test upon rejection of the first null hypothesis. Do not penalize a graph showing this transfer or a reversal of the test order alone",
           "importance": "High",
           "scoring": "Deduct"
         }

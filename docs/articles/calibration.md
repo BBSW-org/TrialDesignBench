@@ -82,14 +82,14 @@ Follow these guidelines when authoring calibration answers:
 
 ### Pilot set
 
-`data/calibration/pilot` contains three synthetic questions with 22 answers and
-90 labeled criteria:
+`data/calibration/pilot` contains three synthetic questions with 24 answers and
+97 labeled criteria:
 
 | Question | Kind | Answers | Variations covered |
 | --- | --- | --- | --- |
 | `two-look-alpha` | Derivation | 8 | Method (joint distribution, subtraction, independence, equivalent integration), value quoted without derivation, code contradicting explanation, values inside and outside tolerance |
-| `pfs-new-therapy` | Extraction | 8 | Wording, date rule boundary, missing element, wrong reason outside criteria, wrong answer without the false claim, false claim stated two ways |
-| `fixed-sequence` | Extraction | 6 | Correct answer with an invented procedure added, wrong order, wrong procedure, harmless extra detail, alternative names for the right procedure |
+| `pfs-new-therapy` | Extraction | 9 | Wording, date rule boundary, assessment adequacy, missing element, wrong reason outside criteria, wrong answer without the false claim, false claim stated two ways |
+| `fixed-sequence` | Extraction | 7 | Correct answer with an invented procedure added, wrong order, wrong procedure, harmless extra detail, alternative names for the right procedure, equivalent graphical representation |
 
 Each question includes one `Deduct` criterion alongside answers that commit the
 error and answers that only come close. For every requirement, at least one
